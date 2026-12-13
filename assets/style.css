@@ -427,3 +427,13 @@ html.dark input,html.dark select,html.dark textarea{background:#14181d;border-co
 html.dark .table th{background:#252c36;color:#c6cfd9}
 html.dark .table td{border-color:#2c343f}
 html.dark button,html.dark .btn-link{background:transparent}
+
+/* 后台控件统一 25px 高 */
+.admin-main input:not([type=checkbox]):not([type=radio]):not([type=file]),
+.admin-main select,.admin-main button,.admin-main .btn-link,
+.admin-main .file-picker,.batch-bar select{
+  height:25px;min-height:25px;padding-top:0;padding-bottom:0;
+  font-size:13px;line-height:23px;box-sizing:border-box}
+.admin-main button,.admin-main .btn-link{padding-left:12px;padding-right:12px;width:auto}
+.admin-main .file-picker{display:inline-flex;align-items:center}
+.icon-dropdown summary{height:25px;font-size:13px}

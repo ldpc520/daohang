@@ -1,6 +1,6 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "url": "https://gitee.com/ldtv/daohang/repository/archive/main.zip",
   "sha256": "",
-  "notes": "安全加固+拖拽排序+批量操作+书签导入+测活+深色模式+常用置顶+图标本地缓存"
+  "notes": "后台控件统一 25px 高，按钮自适应文字"
 }
