@@ -1096,7 +1096,7 @@ function handle_admin(PDO $pdo, array $cfg): void
     <?php if ($updateInfo): ?>
     <p class="notice update-notice">发现新版本 v<?= e($updateInfo['version']) ?>（当前 v<?= e($appVersion) ?>）<?= $updateInfo['notes'] ? '：' . e($updateInfo['notes']) : '' ?>，点下方按钮即可升级。</p>
     <?php else: ?>
-    <p class="hint">当前已是最新版本 v<?= e($appVersion) ?>。程序每 30 分钟自动检查一次仓库，有新版会在这里和左侧菜单提示。</p>
+    <p class="hint">当前已是最新版本 v<?= e($appVersion) ?>。每次打开后台会自动检测，有新版会在这里和左侧菜单提示。</p>
     <?php endif; ?>
     <form method="post" class="inline-form"
           onsubmit="return confirm('检查远程更新并在有新版时自动升级？旧文件会自动备份。')">
@@ -1426,27 +1426,14 @@ function handle_upgrade_remote(PDO $pdo): string
 }
 
 
-/* 自动检测远程新版本：30 分钟缓存一次，避免每次打开后台都请求 GitHub */
+/* 自动检测远程新版本：每次打开后台实时检测，不做定时任务 */
 function check_remote_update(PDO $pdo): ?array
 {
-    $settings = get_settings($pdo);
-    $checkedAt = (int)($settings['update_checked_at'] ?? 0);
-    $cached = $settings['update_latest'] ?? '';
-    if (time() - $checkedAt > 1800) {
-        $m = fetch_update_manifest();
-        if ($m !== null) {
-            if (is_array($m) && !empty($m['version'])) {
-                $cached = json_encode(['version' => ltrim($m['version'], 'vV'),
-                                       'notes' => $m['notes'] ?? ''], JSON_UNESCAPED_UNICODE);
-                set_setting($pdo, 'update_latest', $cached);
-            }
-        }
-        set_setting($pdo, 'update_checked_at', (string)time());
-    }
-    if ($cached === '') return null;
-    $info = json_decode($cached, true);
-    if (!is_array($info) || empty($info['version'])) return null;
+    $m = fetch_update_manifest();
+    if ($m === null) return null;
     $versionFile = __DIR__ . '/version.txt';
     $current = file_exists($versionFile) ? ltrim(trim(file_get_contents($versionFile)), 'vV') : '0';
-    return version_compare($info['version'], $current, '>') ? $info : null;
+    $latest = ltrim($m['version'], 'vV');
+    if (!version_compare($latest, $current, '>')) return null;
+    return ['version' => $latest, 'notes' => $m['notes'] ?? ''];
 }

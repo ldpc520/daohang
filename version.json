@@ -1,6 +1,6 @@
 {
-  "version": "1.3.9",
-  "url": "https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
+  "version": "1.3.10",
+  "url": "https://gitee.com/ldtv/daohang/repository/archive/main.zip",
   "sha256": "",
-  "notes": "全部站点表格操作列不换行，列宽收紧"
+  "notes": "打开后台实时检测新版本；下载包切回 Gitee"
 }
