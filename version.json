@@ -1,6 +1,6 @@
 {
-  "version": "1.3.12",
+  "version": "1.4.0",
   "url": "https://gitee.com/ldtv/daohang/repository/archive/main.zip",
   "sha256": "",
-  "notes": "浏览器标签页图标与网站 Logo 一致"
+  "notes": "安全加固+拖拽排序+批量操作+书签导入+测活+深色模式+常用置顶+图标本地缓存"
 }

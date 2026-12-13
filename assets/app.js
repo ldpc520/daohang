@@ -52,3 +52,25 @@
     });
   });
 })();
+
+/* v1.4.0 深色模式 + 快捷键 */
+(function () {
+  var saved = localStorage.getItem('nav-dark');
+  if (saved === '1' || (saved === null && matchMedia('(prefers-color-scheme: dark)').matches)) {
+    document.documentElement.classList.add('dark');
+  }
+  var btn = document.getElementById('dark-toggle');
+  if (btn) btn.addEventListener('click', function () {
+    var on = document.documentElement.classList.toggle('dark');
+    localStorage.setItem('nav-dark', on ? '1' : '0');
+    btn.textContent = on ? '☀️' : '🌙';
+  });
+  document.addEventListener('keydown', function (e) {
+    var input = document.getElementById('search-input');
+    if (!input) return;
+    if (e.key === '/' && document.activeElement !== input) { e.preventDefault(); input.focus(); }
+    if (e.key === 'Escape' && document.activeElement === input) {
+      input.value = ''; input.dispatchEvent(new Event('input')); input.blur();
+    }
+  });
+})();

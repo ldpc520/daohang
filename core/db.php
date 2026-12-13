@@ -49,6 +49,15 @@ function init_schema(PDO $pdo, array $config): void
         password_hash TEXT NOT NULL
     )");
 
+    $pdo->exec("CREATE TABLE IF NOT EXISTS login_attempts (
+        ip TEXT PRIMARY KEY,
+        fails INTEGER DEFAULT 0,
+        locked_until INTEGER DEFAULT 0,
+        last_at INTEGER DEFAULT 0
+    )");
+    $cols = array_column($pdo->query('PRAGMA table_info(links)')->fetchAll(), 'name');
+    if (!in_array('status', $cols)) $pdo->exec("ALTER TABLE links ADD COLUMN status INTEGER DEFAULT 1");
+    if (!in_array('checked_at', $cols)) $pdo->exec("ALTER TABLE links ADD COLUMN checked_at TEXT DEFAULT ''");
     $pdo->exec("CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT DEFAULT ''

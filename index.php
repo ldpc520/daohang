@@ -52,16 +52,32 @@ if ($c === 'login') {
     $error = '';
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         csrf_check();
+        $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+        $att = $pdo->prepare('SELECT * FROM login_attempts WHERE ip = ?');
+        $att->execute([$ip]);
+        $att = $att->fetch();
+        if ($att && (int)$att['locked_until'] > time()) {
+            $error = '登录失败次数过多，请 ' . ceil(((int)$att['locked_until'] - time()) / 60) . ' 分钟后再试';
+            render_login($cfg, $error);
+            exit;
+        }
         $admin = $pdo->query('SELECT * FROM admin WHERE id = 1')->fetch();
         if ($admin
             && hash_equals($admin['username'], $_POST['username'] ?? '')
             && password_verify($_POST['password'] ?? '', $admin['password_hash'])) {
+            $pdo->prepare('DELETE FROM login_attempts WHERE ip = ?')->execute([$ip]);
             session_regenerate_id(true);
             $_SESSION['admin'] = $admin['username'];
             header('Location: index.php?c=admin');
             exit;
         }
-        $error = '用户名或密码不正确';
+        $fails = ($att && time() - (int)$att['last_at'] < 600) ? (int)$att['fails'] + 1 : 1;
+        $locked = $fails >= 5 ? time() + 600 : 0;
+        $pdo->prepare('INSERT INTO login_attempts (ip, fails, locked_until, last_at) VALUES (?, ?, ?, ?)
+                       ON CONFLICT(ip) DO UPDATE SET fails = excluded.fails,
+                       locked_until = excluded.locked_until, last_at = excluded.last_at')
+            ->execute([$ip, $fails, $locked, time()]);
+        $error = $locked ? '登录失败次数过多，已锁定 10 分钟' : '用户名或密码不正确';
     }
     render_login($cfg, $error);
     exit;
@@ -225,6 +241,50 @@ if ($c === 'refresh_done') {
     exit;
 }
 
+/* ---------------- 拖拽排序（后台） ---------------- */
+if ($c === 'sort') {
+    require_admin();
+    header('Content-Type: application/json; charset=utf-8');
+    $type = $_POST['type'] ?? '';
+    $ids = array_filter(array_map('intval', explode(',', $_POST['ids'] ?? '')));
+    $table = $type === 'cats' ? 'categories' : 'links';
+    $stmt = $pdo->prepare("UPDATE $table SET sort = ? WHERE id = ?");
+    foreach (array_values($ids) as $i => $id) $stmt->execute([$i, $id]);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+/* ---------------- 站点测活（后台，逐个） ---------------- */
+if ($c === 'check_one') {
+    require_admin();
+    header('Content-Type: application/json; charset=utf-8');
+    $id = (int)($_GET['id'] ?? 0);
+    $stmt = $pdo->prepare('SELECT url FROM links WHERE id = ?');
+    $stmt->execute([$id]);
+    $url = $stmt->fetchColumn();
+    $ok = $url ? check_url_alive($url) : false;
+    $pdo->prepare("UPDATE links SET status = ?, checked_at = datetime('now','localtime') WHERE id = ?")
+        ->execute([$ok ? 1 : 0, $id]);
+    echo json_encode(['ok' => true, 'alive' => $ok]);
+    exit;
+}
+
+/* ---------------- 图标本地缓存（后台，逐个） ---------------- */
+if ($c === 'cache_icon') {
+    require_admin();
+    header('Content-Type: application/json; charset=utf-8');
+    $id = (int)($_GET['id'] ?? 0);
+    $stmt = $pdo->prepare('SELECT * FROM links WHERE id = ?');
+    $stmt->execute([$id]);
+    $link = $stmt->fetch();
+    $local = $link ? cache_icon_local($link) : '';
+    if ($local !== '') {
+        $pdo->prepare('UPDATE links SET icon = ? WHERE id = ?')->execute([$local, $id]);
+    }
+    echo json_encode(['ok' => $local !== '', 'icon' => $local]);
+    exit;
+}
+
 /* ---------------- 后台 ---------------- */
 if ($c === 'admin') {
     require_admin();
@@ -254,7 +314,7 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213s">
+<link rel="stylesheet" href="assets/style.css?v=20261213t">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -291,14 +351,37 @@ function render_home(PDO $pdo, array $cfg): void
       <input id="search-input" type="search" placeholder="输入关键词筛选卡片，回车用所选引擎搜全网" autocomplete="off">
       <button type="submit">搜索</button>
     </form>
+    <button type="button" id="dark-toggle" title="深色模式">🌙</button>
   </div>
+
+  <?php $hot = array_values(array_filter($links, fn($l) => (int)$l['clicks'] > 0));
+        usort($hot, fn($a, $b) => $b['clicks'] <=> $a['clicks']);
+        $hot = array_slice($hot, 0, 8); ?>
+  <?php if ($hot): ?>
+  <section class="cat-section" id="cat-hot" data-cat="all">
+    <h2><span class="bar"></span>常用站点</h2>
+    <div class="cards"<?= !empty($cfg['cards_per_row']) ? ' style="--cols:' . (int)$cfg['cards_per_row'] . '"' : '' ?>>
+      <?php foreach ($hot as $l): ?>
+      <a class="card<?= isset($l['status']) && !(int)$l['status'] ? ' card-dead' : '' ?>" href="index.php?c=go&id=<?= $l['id'] ?>" target="_blank" rel="noopener"
+         data-search="<?= e(mb_strtolower($l['name'] . ' ' . $l['description'] . ' ' . host_of($l['url']))) ?>">
+        <?= icon_html($l) ?>
+        <span class="card-text">
+          <span class="card-name" title="<?= e($l['name']) ?>"><span class="card-name-text"><?= e($l['name']) ?></span></span>
+          <span class="card-desc"><?= e($l['description']) ?></span>
+          <span class="card-host"><?= e(host_of($l['url'])) ?> · 点击 <?= (int)$l['clicks'] ?></span>
+        </span>
+      </a>
+      <?php endforeach; ?>
+    </div>
+  </section>
+  <?php endif; ?>
 
   <?php foreach ($cats as $cat): if (empty($byCat[$cat['id']])) continue; ?>
   <section class="cat-section" id="cat-<?= $cat['id'] ?>" data-cat="<?= $cat['id'] ?>">
     <h2><span class="bar"></span><?= e($cat['name']) ?></h2>
     <div class="cards"<?= !empty($cfg['cards_per_row']) ? ' style="--cols:' . (int)$cfg['cards_per_row'] . '"' : '' ?>>
       <?php foreach ($byCat[$cat['id']] as $l): ?>
-      <a class="card" href="index.php?c=go&id=<?= $l['id'] ?>" target="_blank" rel="noopener"
+      <a class="card<?= isset($l['status']) && !(int)$l['status'] ? ' card-dead' : '' ?>" href="index.php?c=go&id=<?= $l['id'] ?>" target="_blank" rel="noopener"
          data-search="<?= e(mb_strtolower($l['name'] . ' ' . $l['description'] . ' ' . host_of($l['url']))) ?>">
         <?= icon_html($l) ?>
         <span class="card-text">
@@ -318,7 +401,7 @@ function render_home(PDO $pdo, array $cfg): void
   <p class="empty-tip" id="empty-tip" hidden>没有找到匹配的站点，换个关键词试试。</p>
   <footer><?= e($cfg['site_name']) ?> · 共 <?= $total ?> 个站点 · PHP + SQLite 3</footer>
 </main>
-<script src="assets/app.js?v=20261212c"></script>
+<script src="assets/app.js?v=20261213d"></script>
 <?php if (is_admin() && empty(get_settings($pdo)['bulk_refresh_done'])): ?>
 <div id="bulk-tip" style="position:fixed;right:18px;bottom:18px;z-index:99;background:#1f2d3d;color:#fff;
   padding:12px 18px;border-radius:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)">
@@ -362,7 +445,7 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213s">
+<link rel="stylesheet" href="assets/style.css?v=20261213t">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body class="login-body">
@@ -597,6 +680,22 @@ function handle_admin(PDO $pdo, array $cfg): void
                 $msg = '密码已修改';
             }
             $tab = 'settings';
+        } elseif ($act === 'batch_links') {
+            $ids = array_filter(array_map('intval', $_POST['ids'] ?? []));
+            $op = $_POST['op'] ?? '';
+            if ($ids && $op === 'delete') {
+                $in = implode(',', $ids);
+                $pdo->exec("DELETE FROM links WHERE id IN ($in)");
+                $msg = '已批量删除 ' . count($ids) . ' 个站点';
+            } elseif ($ids && $op === 'move') {
+                $stmt = $pdo->prepare('UPDATE links SET category_id = ? WHERE id = ?');
+                foreach ($ids as $id) $stmt->execute([(int)$_POST['to_category'], $id]);
+                $msg = '已批量移动 ' . count($ids) . ' 个站点';
+            } else {
+                $msg = '请先勾选站点';
+            }
+        } elseif ($act === 'import_bookmarks') {
+            $msg = import_bookmarks($pdo);
         } elseif ($act === 'upgrade_remote') {
             $_SESSION['flash_msg'] = handle_upgrade_remote($pdo);
             header('Location: index.php?c=admin&tab=upgrade');
@@ -741,7 +840,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213s">
+<link rel="stylesheet" href="assets/style.css?v=20261213t">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -762,6 +861,11 @@ function handle_admin(PDO $pdo, array $cfg): void
 
 <main class="main admin-main">
   <?php if ($msg): ?><p class="notice"><?= e($msg) ?></p><?php endif; ?>
+  <?php $adminRow = $pdo->query('SELECT password_hash FROM admin WHERE id = 1')->fetch();
+        $cfgFile = require __DIR__ . '/config.php';
+        if ($adminRow && password_verify($cfgFile['admin_pass'], $adminRow['password_hash'])): ?>
+  <p class="notice danger-notice">⚠ 你还在使用初始默认密码，请到「修改密码」里立刻改掉。</p>
+  <?php endif; ?>
   <?php if ($updateInfo && $tab !== 'upgrade'): ?>
   <p class="notice update-notice">发现新版本 v<?= e($updateInfo['version']) ?><?= $updateInfo['notes'] ? '：' . e($updateInfo['notes']) : '' ?>
     <a href="index.php?c=admin&tab=upgrade">去升级 →</a></p>
@@ -897,7 +1001,23 @@ function handle_admin(PDO $pdo, array $cfg): void
       <?php if ($filterCat || $kw): ?><a href="index.php?c=admin&tab=links">清除筛选</a><?php endif; ?>
       <a class="add-link" href="index.php?c=admin&tab=add">＋ 添加站点</a>
     </form>
-    <table class="table">
+    <form method="post" id="batch-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="batch_links">
+      <div class="batch-bar">
+        <label><input type="checkbox" id="check-all"> 全选</label>
+        <select name="to_category">
+          <?php foreach ($cats as $cat): ?><option value="<?= $cat['id'] ?>"><?= e($cat['name']) ?></option><?php endforeach; ?>
+        </select>
+        <button type="submit" name="op" value="move">批量移动</button>
+        <button type="submit" name="op" value="delete" class="danger"
+                onclick="return confirm('删除勾选的站点？')">批量删除</button>
+        <button type="button" id="check-all-alive">一键测活</button>
+        <button type="button" id="cache-all-icons">图标缓存到本地</button>
+        <span class="hint">行可拖拽排序</span>
+      </div>
+    </form>
+    <table class="table" id="links-table">
       <tr><th>图标</th><th>名称</th><th>分类</th><th>网址</th><th>点击</th><th>操作</th></tr>
       <?php foreach ($links as $l): ?>
       <tr>
@@ -917,7 +1037,7 @@ function handle_admin(PDO $pdo, array $cfg): void
         </td>
       </tr>
       <?php endforeach; ?>
-      <?php if (!$links): ?><tr><td colspan="6" class="empty-tip">没有符合条件的站点</td></tr><?php endif; ?>
+      <?php if (!$links): ?><tr><td colspan="7" class="empty-tip">没有符合条件的站点</td></tr><?php endif; ?>
     </table>
     <?php if ($totalPages > 1): ?>
     <nav class="pagination">
@@ -972,9 +1092,10 @@ function handle_admin(PDO $pdo, array $cfg): void
       });
     })();
     </script>
-    <ul class="cat-list">
+    <p class="hint">分类可拖拽排序。</p>
+    <ul class="cat-list" id="cat-list">
       <?php foreach ($cats as $cat): ?>
-      <li>
+      <li draggable="true" data-id="<?= $cat['id'] ?>">
         <form method="post" class="inline-form cat-edit">
           <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
           <input type="hidden" name="action" value="save_category">
@@ -1073,7 +1194,13 @@ function handle_admin(PDO $pdo, array $cfg): void
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
       <input type="hidden" name="action" value="restore_db">
       <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="db_file" accept=".db" required hidden><span class="file-name">未选择任何文件</span></label>
-      <button type="submit">恢复数据库</button>
+    <h3>导入浏览器书签</h3>
+    <p class="hint">在浏览器里导出书签为 HTML 文件后上传，文件夹自动变成分类，同名分类合并、重复网址跳过。</p>
+    <form method="post" enctype="multipart/form-data" class="inline-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="import_bookmarks">
+      <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="bookmarks" accept=".html,.htm" required hidden><span class="file-name">未选择任何文件</span></label>
+      <button type="submit">导入书签</button>
     </form>
   </section>
   <?php endif; ?>
@@ -1142,6 +1269,59 @@ document.querySelectorAll('.file-picker input[type=file]').forEach(function (inp
     input.parentNode.querySelector('.file-name').textContent = name;
   });
 });
+</script>
+<script>
+/* v1.4.0 拖拽排序 / 全选 / 测活 / 图标缓存 */
+(function () {
+  function dragSort(container, itemSel, type) {
+    if (!container) return;
+    var dragEl = null;
+    container.querySelectorAll(itemSel).forEach(function (el) {
+      el.addEventListener('dragstart', function () { dragEl = el; el.classList.add('dragging'); });
+      el.addEventListener('dragend', function () {
+        el.classList.remove('dragging');
+        var ids = Array.from(container.querySelectorAll(itemSel)).map(function (x) { return x.dataset.id; });
+        var body = new URLSearchParams({ type: type, ids: ids.join(',') });
+        fetch('index.php?c=sort', { method: 'POST', body: body });
+      });
+      el.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        if (!dragEl || dragEl === el) return;
+        var rect = el.getBoundingClientRect();
+        var after = (e.clientY - rect.top) > rect.height / 2;
+        container.insertBefore(dragEl, after ? el.nextSibling : el);
+      });
+    });
+  }
+  var table = document.getElementById('links-table');
+  dragSort(table ? table.querySelector('tbody') || table : null, 'tr[data-id]', 'links');
+  dragSort(document.getElementById('cat-list'), 'li[data-id]', 'cats');
+
+  var checkAll = document.getElementById('check-all');
+  if (checkAll) checkAll.addEventListener('change', function () {
+    document.querySelectorAll('.row-check').forEach(function (c) { c.checked = checkAll.checked; });
+  });
+
+  function runBatch(btnId, endpoint, label) {
+    var btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var rows = Array.from(document.querySelectorAll('#links-table tr[data-id]'));
+      if (!rows.length) return;
+      btn.disabled = true;
+      var i = 0;
+      function next() {
+        if (i >= rows.length) { btn.textContent = label + '完成'; setTimeout(function(){location.reload();}, 800); return; }
+        btn.textContent = label + ' ' + (i + 1) + '/' + rows.length;
+        fetch('index.php?c=' + endpoint + '&id=' + rows[i].dataset.id)
+          .then(function () { i++; next(); }).catch(function () { i++; next(); });
+      }
+      next();
+    });
+  }
+  runBatch('check-all-alive', 'check_one', '测活');
+  runBatch('cache-all-icons', 'cache_icon', '缓存图标');
+})();
 </script>
 
 <?php if (is_admin() && empty(get_settings($pdo)['bulk_refresh_done'])): ?>
@@ -1440,4 +1620,120 @@ function check_remote_update(PDO $pdo): ?array
     $latest = ltrim($m['version'], 'vV');
     if (!version_compare($latest, $current, '>')) return null;
     return ['version' => $latest, 'notes' => $m['notes'] ?? ''];
+}
+
+
+/* ---------------- 测活 / 数据库暴露自检 / 书签导入 / 图标本地缓存 ---------------- */
+function check_url_alive(string $url): bool
+{
+    if (!function_exists('curl_init')) return http_get($url) !== null;
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_NOBODY => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5,
+        CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
+    ]);
+    curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    if ($code === 405 || $code === 403) { // 有些站拒 HEAD/爬虫, 再 GET 一次
+        return http_get($url) !== null;
+    }
+    return $code >= 200 && $code < 400;
+}
+
+function check_db_exposed(): ?bool
+{
+    $host = $_SERVER['HTTP_HOST'] ?? '';
+    if ($host === '') return null;
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $dir = rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/');
+    $url = $scheme . '://' . $host . $dir . '/data/nav.db';
+    if (!function_exists('curl_init')) return null;
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 4, CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_SSL_VERIFYPEER => false, CURLOPT_RANGE => '0-15',
+    ]);
+    $body = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    if ($body === false) return null;
+    return $code === 200 && strpos($body, 'SQLite format 3') === 0;
+}
+
+function import_bookmarks(PDO $pdo): string
+{
+    if (empty($_FILES['bookmarks']['tmp_name']) || !is_uploaded_file($_FILES['bookmarks']['tmp_name'])) {
+        return '书签导入失败：没有收到文件';
+    }
+    $html = file_get_contents($_FILES['bookmarks']['tmp_name']);
+    if ($html === false || stripos($html, '<A ') === false) {
+        return '书签导入失败：文件里没有找到书签链接，请确认是浏览器导出的书签 HTML';
+    }
+    $catStmt = $pdo->prepare('SELECT id FROM categories WHERE name = ?');
+    $catIns = $pdo->prepare('INSERT INTO categories (name, icon, sort) VALUES (?, ?, ?)');
+    $linkExists = $pdo->prepare('SELECT COUNT(*) FROM links WHERE url = ?');
+    $linkIns = $pdo->prepare(
+        "INSERT INTO links (category_id, name, url, icon, color, description, sort)
+         VALUES (?, ?, ?, ?, '#ffffff', '', ?)");
+    $currentCat = '导入书签';
+    $added = 0; $skipped = 0; $sort = 1000;
+    $pdo->beginTransaction();
+    try {
+        foreach (preg_split('/\r\n|\r|\n/', $html) as $line) {
+            if (preg_match('/<H3[^>]*>(.*?)<\/H3>/i', $line, $m)) {
+                $currentCat = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8')) ?: '导入书签';
+                continue;
+            }
+            if (preg_match('/<A\s+HREF="([^"]+)"[^>]*>(.*?)<\/A>/i', $line, $m)) {
+                $url = html_entity_decode($m[1], ENT_QUOTES, 'UTF-8');
+                $name = trim(html_entity_decode(strip_tags($m[2]), ENT_QUOTES, 'UTF-8'));
+                if (!preg_match('#^https?://#i', $url) || $name === '') { $skipped++; continue; }
+                $linkExists->execute([$url]);
+                if ((int)$linkExists->fetchColumn() > 0) { $skipped++; continue; }
+                $catStmt->execute([$currentCat]);
+                $catId = $catStmt->fetchColumn();
+                if ($catId === false) {
+                    $catIns->execute([$currentCat, 'grid', 100]);
+                    $catId = $pdo->lastInsertId();
+                }
+                $host = parse_url($url, PHP_URL_HOST);
+                $icon = $host ? 'https://icons.duckduckgo.com/ip3/' . $host . '.ico' : '';
+                $linkIns->execute([$catId, mb_substr($name, 0, 60, 'UTF-8'), $url, $icon, $sort++]);
+                $added++;
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        return '书签导入失败：' . $e->getMessage();
+    }
+    return "书签导入完成：新增 {$added} 个，跳过 {$skipped} 个（重复或无效）";
+}
+
+/* 图标缓存到站点根目录 icons/ 独立文件夹, 返回本地相对路径 */
+function cache_icon_local(array $link): string
+{
+    $dir = __DIR__ . '/icons';
+    if (!is_dir($dir)) mkdir($dir, 0775, true);
+    $host = parse_url($link['url'], PHP_URL_HOST) ?: ('link' . $link['id']);
+    $candidates = [];
+    if (!empty($link['icon']) && preg_match('#^https?://#i', $link['icon'])) $candidates[] = $link['icon'];
+    $candidates[] = 'https://icons.duckduckgo.com/ip3/' . $host . '.ico';
+    $candidates[] = 'https://' . $host . '/favicon.ico';
+    foreach (array_unique($candidates) as $src) {
+        $data = http_get($src);
+        if ($data === null || strlen($data) < 100) continue;
+        $ext = 'png';
+        if (substr($data, 0, 4) === "\x00\x00\x01\x00") $ext = 'ico';
+        elseif (substr($data, 0, 2) === "\xff\xd8") $ext = 'jpg';
+        elseif (stripos(substr($data, 0, 200), '<svg') !== false) $ext = 'svg';
+        elseif (substr($data, 0, 4) !== "\x89PNG" && substr($data, 0, 3) !== 'GIF') continue;
+        $name = preg_replace('/[^a-z0-9.-]/i', '_', $host) . '.' . $ext;
+        if (file_put_contents($dir . '/' . $name, $data) !== false) {
+            return 'icons/' . $name;
+        }
+    }
+    return '';
 }

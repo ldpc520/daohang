@@ -406,3 +406,24 @@ button.danger:hover{background:#fdecea;color:#e53935}
 .table td:nth-child(2){max-width:260px;overflow:hidden;text-overflow:ellipsis}
 .table td:nth-child(4){max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 .table .ops a{margin-right:14px}
+
+/* v1.4.0: 深色模式/批量栏/失效卡片/危险提示 */
+.danger-notice{background:#fdecea;color:#b71c1c;border:1px solid #f5c6c0}
+.batch-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.batch-bar select{height:36px;border:1px solid var(--line);border-radius:9px;padding:0 10px;background:#fff}
+.card-dead{opacity:.45;filter:grayscale(1)}
+#dark-toggle{height:42px;width:46px;font-size:17px}
+tr[draggable="true"],.cat-list li[draggable="true"]{cursor:grab}
+tr.dragging,.cat-list li.dragging{opacity:.4}
+html.dark body{background:#14181d;color:#d7dde5}
+html.dark .main{background:#14181d}
+html.dark .card{background:#1e242c;border-color:#2c343f}
+html.dark .card-name,html.dark .card-name-text{color:#e8edf2}
+html.dark .card-desc{color:#9aa6b2}
+html.dark .cat-section h2{color:#e8edf2}
+html.dark #search-input{background:#1e242c;border-color:#2c343f;color:#e8edf2}
+html.dark .panel{background:#1e242c;border-color:#2c343f;color:#d7dde5}
+html.dark input,html.dark select,html.dark textarea{background:#14181d;border-color:#2c343f;color:#e8edf2}
+html.dark .table th{background:#252c36;color:#c6cfd9}
+html.dark .table td{border-color:#2c343f}
+html.dark button,html.dark .btn-link{background:transparent}
