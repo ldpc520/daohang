@@ -1,6 +1,6 @@
 {
-  "version": "1.4.9",
+  "version": "1.4.10",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "深色模式按钮移到右上角"
+  "notes": "预设配色圆点恢复实色"
 }

@@ -314,7 +314,7 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z3">
+<link rel="stylesheet" href="assets/style.css?v=20261213z4">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -445,7 +445,7 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z3">
+<link rel="stylesheet" href="assets/style.css?v=20261213z4">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body class="login-body">
@@ -840,7 +840,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z3">
+<link rel="stylesheet" href="assets/style.css?v=20261213z4">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -1143,7 +1143,7 @@ function handle_admin(PDO $pdo, array $cfg): void
           <?php foreach (['#20a53a' => '宝塔绿', '#1e88e5' => '天空蓝', '#fb8c00' => '活力橙',
                           '#e53935' => '中国红', '#00897b' => '松石青', '#3949ab' => '靛蓝'] as $hex => $label): ?>
           <button type="button" class="preset" title="<?= $label ?>"
-                  style="background:<?= $hex ?>" data-color="<?= $hex ?>"></button>
+                  style="background:<?= $hex ?> !important" data-color="<?= $hex ?>"></button>
           <?php endforeach; ?>
         </span>
       </label>
