@@ -510,3 +510,10 @@ html.dark #dark-toggle{background:#1e242c}
 .admin-main button.preset{width:24px;height:24px}
 .form-actions{display:flex;align-items:flex-end}
 .drag-handle{cursor:grab;color:#a8b0ba;padding:0 4px;user-select:none}
+
+/* 侧栏选中描边样式 + 字体大小变量 */
+.sidebar .cat-nav a{font-size:var(--sidebar-font,14px)}
+.sidebar .cat-nav a.active{background:#fff;color:var(--green);
+  border:1.5px solid var(--green);border-radius:9px}
+.sidebar .cat-nav a.active em{color:var(--green)}
+.sidebar .cat-nav a{border:1.5px solid transparent}

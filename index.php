@@ -314,8 +314,8 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z6">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
+<link rel="stylesheet" href="assets/style.css?v=20261213z7">
+<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body>
 <aside class="sidebar">
@@ -445,8 +445,8 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z6">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
+<link rel="stylesheet" href="assets/style.css?v=20261213z7">
+<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body class="login-body">
 <form class="login-box" method="post">
@@ -666,6 +666,8 @@ function handle_admin(PDO $pdo, array $cfg): void
             }
             $cols = (int)($_POST['cards_per_row'] ?? 0);
             set_setting($pdo, 'cards_per_row', (string)max(0, min(8, $cols)));
+            $sfont = (int)($_POST['sidebar_font'] ?? 14);
+            set_setting($pdo, 'sidebar_font', (string)max(12, min(18, $sfont)));
             $msg = '基本设置已保存，刷新前台即可看到效果';
             $tab = 'basic';
             foreach (get_settings($pdo) as $k => $v) {
@@ -840,8 +842,8 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z6">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
+<link rel="stylesheet" href="assets/style.css?v=20261213z7">
+<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body>
 <aside class="sidebar admin-sidebar">
@@ -1158,7 +1160,15 @@ function handle_admin(PDO $pdo, array $cfg): void
           <?php endfor; ?>
         </select>
       </label>
-      <div class="form-actions">
+      <label>左侧栏字体大小
+        <select name="sidebar_font">
+          <?php $sf = (int)($cfg['sidebar_font'] ?? 14); ?>
+          <?php for ($i = 12; $i <= 18; $i++): ?>
+          <option value="<?= $i ?>" <?= $sf === $i ? 'selected' : '' ?>><?= $i ?>px<?= $i === 14 ? '（默认）' : '' ?></option>
+          <?php endfor; ?>
+        </select>
+      </label>
+      <div class="form-actions span2">
         <button type="submit">保存设置</button>
       </div>
     </form>

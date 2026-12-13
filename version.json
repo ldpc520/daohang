@@ -1,6 +1,6 @@
 {
-  "version": "1.4.12",
+  "version": "1.4.13",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "站点表加拖拽手柄与勾选列"
+  "notes": "侧栏选中描边样式，新增侧栏字体大小设置"
 }
