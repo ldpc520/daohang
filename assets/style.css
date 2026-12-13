@@ -503,3 +503,10 @@ html.dark #dark-toggle{background:#1e242c}
 .admin-main button.preset{width:30px;height:30px;border-radius:50%;
   border:2px solid #fff !important;box-shadow:0 0 0 1px var(--line);padding:0}
 .admin-main button.preset:hover{transform:scale(1.12)}
+
+/* 基本设置对齐 */
+.form-grid input[type=color]{height:30px;padding:2px}
+.preset-row{height:30px;align-items:center}
+.admin-main button.preset{width:24px;height:24px}
+.form-actions{display:flex;align-items:flex-end}
+.drag-handle{cursor:grab;color:#a8b0ba;padding:0 4px;user-select:none}

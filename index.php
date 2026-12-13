@@ -314,7 +314,7 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z4">
+<link rel="stylesheet" href="assets/style.css?v=20261213z5">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -445,7 +445,7 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z4">
+<link rel="stylesheet" href="assets/style.css?v=20261213z5">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body class="login-body">
@@ -840,7 +840,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z4">
+<link rel="stylesheet" href="assets/style.css?v=20261213z5">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -1037,7 +1037,7 @@ function handle_admin(PDO $pdo, array $cfg): void
         </td>
       </tr>
       <?php endforeach; ?>
-      <?php if (!$links): ?><tr><td colspan="7" class="empty-tip">没有符合条件的站点</td></tr><?php endif; ?>
+      <?php if (!$links): ?><tr><td colspan="8" class="empty-tip">没有符合条件的站点</td></tr><?php endif; ?>
     </table>
     <?php if ($totalPages > 1): ?>
     <nav class="pagination">
@@ -1277,6 +1277,12 @@ document.querySelectorAll('.file-picker input[type=file]').forEach(function (inp
     if (!container) return;
     var dragEl = null;
     container.querySelectorAll(itemSel).forEach(function (el) {
+      var handle = el.querySelector('.drag-handle');
+      if (handle) {
+        el.draggable = false;
+        handle.addEventListener('mousedown', function () { el.draggable = true; });
+        handle.addEventListener('mouseup', function () { el.draggable = false; });
+      } else { el.draggable = true; }
       el.addEventListener('dragstart', function () { dragEl = el; el.classList.add('dragging'); });
       el.addEventListener('dragend', function () {
         el.classList.remove('dragging');
