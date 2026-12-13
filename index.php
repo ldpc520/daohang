@@ -253,7 +253,7 @@ function render_home(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
-<link rel="stylesheet" href="assets/style.css?v=20261213p">
+<link rel="stylesheet" href="assets/style.css?v=20261213q">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -360,7 +360,7 @@ function render_login(array $cfg, string $error): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
-<link rel="stylesheet" href="assets/style.css?v=20261213p">
+<link rel="stylesheet" href="assets/style.css?v=20261213q">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body class="login-body">
@@ -720,6 +720,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 
     $versionFile = __DIR__ . '/version.txt';
     $appVersion = file_exists($versionFile) ? ltrim(trim(file_get_contents($versionFile)), 'vV') : '1.0.0';
+    $updateInfo = check_remote_update($pdo);
     $tabs = [
         'overview' => ['chart', '概　　览'],
         'basic' => ['settings', '基本设置'],
@@ -737,7 +738,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
-<link rel="stylesheet" href="assets/style.css?v=20261213p">
+<link rel="stylesheet" href="assets/style.css?v=20261213q">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -747,7 +748,7 @@ function handle_admin(PDO $pdo, array $cfg): void
     <div class="nav-label">功能菜单</div>
     <?php foreach ($tabs as $key => $item): ?>
     <a href="index.php?c=admin&tab=<?= $key ?>" class="<?= $tab === $key ? 'active' : '' ?>">
-      <span class="cat-ico"><?= svg_icon($item[0]) ?></span><span class="cat-name"><?= $item[1] ?></span>
+      <span class="cat-ico"><?= svg_icon($item[0]) ?></span><span class="cat-name"><?= $item[1] ?></span><?php if ($key === 'upgrade' && $updateInfo): ?><em class="update-badge">v<?= e($updateInfo['version']) ?></em><?php endif; ?>
     </a>
     <?php endforeach; ?>
   </nav>
@@ -758,6 +759,10 @@ function handle_admin(PDO $pdo, array $cfg): void
 
 <main class="main admin-main">
   <?php if ($msg): ?><p class="notice"><?= e($msg) ?></p><?php endif; ?>
+  <?php if ($updateInfo && $tab !== 'upgrade'): ?>
+  <p class="notice update-notice">发现新版本 v<?= e($updateInfo['version']) ?><?= $updateInfo['notes'] ? '：' . e($updateInfo['notes']) : '' ?>
+    <a href="index.php?c=admin&tab=upgrade">去升级 →</a></p>
+  <?php endif; ?>
 
   <?php if ($tab === 'overview'): ?>
   <section class="panel">
@@ -1088,12 +1093,16 @@ function handle_admin(PDO $pdo, array $cfg): void
     </form>
     <p class="hint">压缩包结构：根目录直接包含 index.php，或只包含一个源码文件夹均可。</p>
     <h3>远程在线升级</h3>
-    <p class="hint">从 GitHub 仓库检查新版本，有新版会自动下载并升级，无需手动上传，旧文件会自动备份。</p>
+    <?php if ($updateInfo): ?>
+    <p class="notice update-notice">发现新版本 v<?= e($updateInfo['version']) ?>（当前 v<?= e($appVersion) ?>）<?= $updateInfo['notes'] ? '：' . e($updateInfo['notes']) : '' ?>，点下方按钮即可升级。</p>
+    <?php else: ?>
+    <p class="hint">当前已是最新版本 v<?= e($appVersion) ?>。程序每 30 分钟自动检查一次仓库，有新版会在这里和左侧菜单提示。</p>
+    <?php endif; ?>
     <form method="post" class="inline-form"
           onsubmit="return confirm('检查远程更新并在有新版时自动升级？旧文件会自动备份。')">
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
       <input type="hidden" name="action" value="upgrade_remote">
-      <button type="submit">检查并升级</button>
+      <button type="submit"><?= $updateInfo ? '升级到 v' . e($updateInfo['version']) : '立即检查' ?></button>
     </form>
     <h3>方式二：从服务器本地文件升级（浏览器上传被防火墙拦截时用）</h3>
     <p class="hint">先用宝塔文件管理把新版 zip 传到站点根目录（或 <code>data/</code> 目录），
@@ -1395,4 +1404,31 @@ function handle_upgrade_remote(PDO $pdo): string
     @unlink($tmpZip);
     if (!empty($m['notes'])) $msg .= ' 更新说明：' . $m['notes'];
     return $msg;
+}
+
+
+/* 自动检测远程新版本：30 分钟缓存一次，避免每次打开后台都请求 GitHub */
+function check_remote_update(PDO $pdo): ?array
+{
+    $settings = get_settings($pdo);
+    $checkedAt = (int)($settings['update_checked_at'] ?? 0);
+    $cached = $settings['update_latest'] ?? '';
+    if (time() - $checkedAt > 1800) {
+        $json = http_get('https://raw.githubusercontent.com/ldpc520/daohang/main/version.json?t=' . time());
+        if ($json !== null) {
+            $m = json_decode($json, true);
+            if (is_array($m) && !empty($m['version'])) {
+                $cached = json_encode(['version' => ltrim($m['version'], 'vV'),
+                                       'notes' => $m['notes'] ?? ''], JSON_UNESCAPED_UNICODE);
+                set_setting($pdo, 'update_latest', $cached);
+            }
+        }
+        set_setting($pdo, 'update_checked_at', (string)time());
+    }
+    if ($cached === '') return null;
+    $info = json_decode($cached, true);
+    if (!is_array($info) || empty($info['version'])) return null;
+    $versionFile = __DIR__ . '/version.txt';
+    $current = file_exists($versionFile) ? ltrim(trim(file_get_contents($versionFile)), 'vV') : '0';
+    return version_compare($info['version'], $current, '>') ? $info : null;
 }
