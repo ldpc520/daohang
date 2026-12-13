@@ -1404,8 +1404,12 @@ function handle_upgrade_remote(PDO $pdo): string
         return '远程升级失败：清单里的下载地址不合法';
     }
     // 下载 zip 到 data/
-    $zipData = http_get($m['url'] . '?t=' . time());
-    if ($zipData === null || strlen($zipData) < 1000) {
+    $zipData = http_get($m['url']);
+    if ($zipData === null || substr($zipData, 0, 2) !== 'PK') {
+        // 主地址下载到的不是 zip 时，换 GitHub 兜底
+        $zipData = http_get('https://github.com/ldpc520/daohang/archive/refs/heads/main.zip');
+    }
+    if ($zipData === null || substr($zipData, 0, 2) !== 'PK' || strlen($zipData) < 1000) {
         return '远程升级失败：新版压缩包下载失败';
     }
     if (!empty($m['sha256']) && !hash_equals(strtolower($m['sha256']), hash('sha256', $zipData))) {

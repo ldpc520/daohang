@@ -1,6 +1,6 @@
 {
-  "version": "1.3.7",
-  "url": "https://gitee.com/ldtv/daohang/repository/archive/main.zip",
+  "version": "1.3.8",
+  "url": "https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "后台按钮统一为主题色描边样式"
+  "notes": "修复 Gitee 压缩包下载（去掉时间戳参数）+后台按钮描边样式"
 }
