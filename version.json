@@ -1,6 +1,6 @@
 {
-  "version": "1.3.5",
-  "url": "https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
+  "version": "1.3.6",
+  "url": "https://gitee.com/ldtv/daohang/repository/archive/main.zip",
   "sha256": "",
-  "notes": "更新清单改走 jsDelivr CDN，国内拉取更稳"
+  "notes": "远程升级切到 Gitee，国内拉取更稳"
 }

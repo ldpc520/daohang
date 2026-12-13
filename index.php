@@ -1373,6 +1373,7 @@ function rrmdir(string $dir): void
 function fetch_update_manifest(): ?array
 {
     $urls = [
+        'https://gitee.com/ldtv/daohang/raw/main/version.json',
         'https://cdn.jsdelivr.net/gh/ldpc520/daohang@main/version.json',
         'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json',
     ];
