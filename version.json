@@ -1,6 +1,6 @@
 {
-  "version": "1.4.1",
+  "version": "1.4.2",
   "url": "https://gitee.com/ldtv/daohang/repository/archive/main.zip",
   "sha256": "",
-  "notes": "后台控件统一 25px 高，按钮自适应文字"
+  "notes": "修复文件选择按钮遮挡、分类图标重叠、图标下拉变形"
 }

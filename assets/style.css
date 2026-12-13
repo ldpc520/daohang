@@ -437,3 +437,13 @@ html.dark button,html.dark .btn-link{background:transparent}
 .admin-main button,.admin-main .btn-link{padding-left:12px;padding-right:12px;width:auto}
 .admin-main .file-picker{display:inline-flex;align-items:center}
 .icon-dropdown summary{height:25px;font-size:13px}
+
+/* 文件选择/分类图标/图标下拉修复 */
+.admin-main .file-picker{height:25px;padding:0 10px 0 3px;gap:8px;overflow:hidden}
+.admin-main .file-btn{height:19px;padding:0 10px;font-size:12px;border-radius:6px;flex:0 0 auto}
+.admin-main .file-name{font-size:12px;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.cat-icon-preview{width:25px;height:25px;flex:0 0 25px;border-radius:7px}
+.cat-icon-preview .side-ico{width:15px;height:15px}
+.cat-list .inline-form{gap:10px}
+.admin-main .icon-choice{height:38px;min-height:38px;width:44px;padding:0}
+.icon-choice .side-ico{width:19px;height:19px}
