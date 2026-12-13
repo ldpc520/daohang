@@ -1368,14 +1368,28 @@ function rrmdir(string $dir): void
 }
 
 
+
+/* 拉更新清单：jsDelivr CDN 优先（国内可达），GitHub raw 兜底 */
+function fetch_update_manifest(): ?array
+{
+    $urls = [
+        'https://cdn.jsdelivr.net/gh/ldpc520/daohang@main/version.json',
+        'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json',
+    ];
+    foreach ($urls as $u) {
+        $json = http_get($u . '?t=' . time());
+        if ($json === null) continue;
+        $m = json_decode($json, true);
+        if (is_array($m) && !empty($m['version'])) return $m;
+    }
+    return null;
+}
+
 /* ---------------- 远程在线升级：拉清单 → 比版本 → 下载 zip → 校验 → 升级 ---------------- */
 function handle_upgrade_remote(PDO $pdo): string
 {
-    $manifestUrl = 'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json';
-
-    $json = http_get($manifestUrl . '?t=' . time()); // 破 GitHub CDN 缓存
-    if ($json === null) return '远程升级失败：更新清单拉取不到，请检查地址是否可访问';
-    $m = json_decode($json, true);
+    $m = fetch_update_manifest();
+    if ($m === null) return '远程升级失败：更新清单拉取不到（CDN 与 GitHub 都连不上），请稍后再试';
     if (!is_array($m) || empty($m['version']) || empty($m['url'])) {
         return '远程升级失败：清单格式不对，需要包含 version 和 url';
     }
@@ -1414,9 +1428,8 @@ function check_remote_update(PDO $pdo): ?array
     $checkedAt = (int)($settings['update_checked_at'] ?? 0);
     $cached = $settings['update_latest'] ?? '';
     if (time() - $checkedAt > 1800) {
-        $json = http_get('https://raw.githubusercontent.com/ldpc520/daohang/main/version.json?t=' . time());
-        if ($json !== null) {
-            $m = json_decode($json, true);
+        $m = fetch_update_manifest();
+        if ($m !== null) {
             if (is_array($m) && !empty($m['version'])) {
                 $cached = json_encode(['version' => ltrim($m['version'], 'vV'),
                                        'notes' => $m['notes'] ?? ''], JSON_UNESCAPED_UNICODE);
