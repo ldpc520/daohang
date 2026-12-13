@@ -1,0 +1,1410 @@
+<?php
+/**
+ * 网站导航 · PHP + SQLite 3
+ * 参考 OneNav 的思路：一处部署、分类管理、后台增删改、前台搜索。
+ * 入口：index.php（前台） index.php?c=login（登录） index.php?c=admin（后台）
+ */
+session_start();
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Pragma: no-cache');
+require __DIR__ . '/core/db.php';
+require __DIR__ . '/core/functions.php';
+
+$pdo = db();
+$cfg = config();
+foreach (get_settings($pdo) as $k => $v) {
+    if ($v !== '') $cfg[$k] = $v;
+}
+$cfg['theme_color'] = preg_match('/^#[0-9a-fA-F]{6}$/', $cfg['theme_color'] ?? '')
+    ? $cfg['theme_color'] : '#20a53a';
+$c = $_GET['c'] ?? 'home';
+
+/* ---------------- API（JSON） ---------------- */
+if ($c === 'api') {
+    header('Content-Type: application/json; charset=utf-8');
+    $where = is_admin() ? '' : 'WHERE l.is_private = 0';
+    $rows = $pdo->query(
+        "SELECT l.*, cat.name AS category_name FROM links l
+         JOIN categories cat ON cat.id = l.category_id $where
+         ORDER BY cat.sort, l.sort, l.id"
+    )->fetchAll();
+    echo json_encode(['code' => 0, 'data' => $rows], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+/* ---------------- 点击计数后跳转 ---------------- */
+if ($c === 'go') {
+    $id = (int)($_GET['id'] ?? 0);
+    $stmt = $pdo->prepare('SELECT url, is_private FROM links WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row || ($row['is_private'] && !is_admin())) {
+        http_response_code(404);
+        exit('链接不存在');
+    }
+    $pdo->prepare('UPDATE links SET clicks = clicks + 1 WHERE id = ?')->execute([$id]);
+    header('Location: ' . $row['url']);
+    exit;
+}
+
+/* ---------------- 登录 / 退出 ---------------- */
+if ($c === 'login') {
+    $error = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        csrf_check();
+        $admin = $pdo->query('SELECT * FROM admin WHERE id = 1')->fetch();
+        if ($admin
+            && hash_equals($admin['username'], $_POST['username'] ?? '')
+            && password_verify($_POST['password'] ?? '', $admin['password_hash'])) {
+            session_regenerate_id(true);
+            $_SESSION['admin'] = $admin['username'];
+            header('Location: index.php?c=admin');
+            exit;
+        }
+        $error = '用户名或密码不正确';
+    }
+    render_login($cfg, $error);
+    exit;
+}
+
+if ($c === 'logout') {
+    session_destroy();
+    header('Location: index.php');
+    exit;
+}
+
+/* ---------------- 自动获取网站名称与图标（后台） ---------------- */
+if ($c === 'fetch') {
+    require_admin();
+    header('Content-Type: application/json; charset=utf-8');
+    $url = trim($_GET['url'] ?? '');
+    if (!preg_match('#^https?://#i', $url)) $url = 'https://' . $url;
+    $result = fetch_site_info($url);
+    echo json_encode($result, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+/* ---------------- 数据备份下载（后台） ---------------- */
+if ($c === 'backup') {
+    require_admin();
+    $type = $_GET['type'] ?? 'db';
+    if ($type === 'json') {
+        $data = [
+            'exported_at' => date('Y-m-d H:i:s'),
+            'categories' => $pdo->query('SELECT * FROM categories ORDER BY sort, id')->fetchAll(),
+            'links' => $pdo->query('SELECT * FROM links ORDER BY category_id, sort, id')->fetchAll(),
+        ];
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="nav-backup-' . date('Ymd-His') . '.json"');
+        echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        exit;
+    }
+    // 下载 SQLite 数据库文件
+    $dbFile = $cfg['db_path'];
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="nav-backup-' . date('Ymd-His') . '.db"');
+    header('Content-Length: ' . filesize($dbFile));
+    readfile($dbFile);
+    exit;
+}
+
+
+/* ---------------- 图标代理：绕过防盗链，空白图标修复 ---------------- */
+if ($c === 'icon') {
+    $url = $_GET['url'] ?? '';
+    if (!preg_match('#^https?://#i', $url)) { http_response_code(404); exit; }
+    // 只放行卡片里已有的图标地址，防止代理被借用抓任意地址
+    $stmt = $pdo->prepare('SELECT url FROM links WHERE icon = ? LIMIT 1');
+    $stmt->execute([$url]);
+    $linkUrl = $stmt->fetchColumn();
+    if ($linkUrl === false) {
+        // 允许按域名猜测的 favicon（图标字段为空时前端自动拼的地址）
+        $iconHost = parse_url($url, PHP_URL_HOST);
+        foreach ($pdo->query('SELECT url FROM links')->fetchAll(PDO::FETCH_COLUMN) as $u) {
+            if (parse_url($u, PHP_URL_HOST) === $iconHost) { $linkUrl = $u; break; }
+        }
+    }
+    if ($linkUrl === false) { http_response_code(404); exit; }
+    // 拒绝解析到私有/保留 IP 的主机（防 SSRF 打内网）
+    $host = parse_url($url, PHP_URL_HOST);
+    $ips = $host ? (gethostbynamel($host) ?: []) : [];
+    if (filter_var($host, FILTER_VALIDATE_IP)) $ips[] = $host;
+    foreach ($ips as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP,
+                FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            http_response_code(404); exit;
+        }
+    }
+    $data = false; $type = 'image/x-icon';
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3, CURLOPT_TIMEOUT => 8,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+            CURLOPT_SSL_VERIFYPEER => false,
+        ]);
+        $data = curl_exec($ch);
+        $type = curl_getinfo($ch, CURLINFO_CONTENT_TYPE) ?: $type;
+        curl_close($ch);
+    }
+    if ($data === false || $data === '') {
+        $ctx = stream_context_create(['http' => ['timeout' => 8, 'follow_location' => 1,
+            'header' => "User-Agent: Mozilla/5.0\r\n"], 'ssl' => ['verify_peer' => false]]);
+        $data = @file_get_contents($url, false, $ctx);
+    }
+    if ($data === false || $data === '' || strlen($data) > 1048576) {
+        // 主图标拿不到时自动换备用图标源（按站点域名）
+        $domain = parse_url($linkUrl, PHP_URL_HOST);
+        $fallbacks = [
+            'https://icons.duckduckgo.com/ip3/' . $domain . '.ico',
+            'https://' . $domain . '/favicon.ico',
+        ];
+        foreach ($fallbacks as $fb) {
+            $ctx = stream_context_create(['http' => ['timeout' => 6, 'follow_location' => 1,
+                'header' => "User-Agent: Mozilla/5.0\r\n"], 'ssl' => ['verify_peer' => false]]);
+            $data = @file_get_contents($fb, false, $ctx);
+            if ($data !== false && $data !== '' && strlen($data) <= 1048576) {
+                $type = 'image/x-icon';
+                break;
+            }
+            $data = false;
+        }
+    }
+    if ($data === false || $data === '' || strlen($data) > 1048576) {
+        http_response_code(404); exit;
+    }
+    if (strpos($type, 'image/') !== 0) $type = 'image/x-icon';
+    header('Content-Type: ' . $type);
+    header('Cache-Control: public, max-age=604800');
+    echo $data;
+    exit;
+}
+
+/* ---------------- 一键刷新全部卡片图标/SEO（后台，逐个调用） ---------------- */
+if ($c === 'refresh_list') {
+    require_admin();
+    header('Content-Type: application/json; charset=utf-8');
+    $done = get_settings($pdo)['bulk_refresh_done'] ?? '';
+    if ($done === '1') {
+        echo json_encode(['done' => true, 'ids' => []]);
+        exit;
+    }
+    // 全部底色先统一改白色
+    $pdo->exec("UPDATE links SET color = '#ffffff'");
+    $ids = $pdo->query('SELECT id FROM links ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+    echo json_encode(['done' => false, 'ids' => array_map('intval', $ids)]);
+    exit;
+}
+if ($c === 'refresh_one') {
+    require_admin();
+    header('Content-Type: application/json; charset=utf-8');
+    $id = (int)($_GET['id'] ?? 0);
+    $stmt = $pdo->prepare('SELECT * FROM links WHERE id = ?');
+    $stmt->execute([$id]);
+    $link = $stmt->fetch();
+    if (!$link) {
+        echo json_encode(['ok' => false, 'message' => '站点不存在']);
+        exit;
+    }
+    $info = fetch_site_info($link['url']);
+    $icon = $info['icon'] !== '' ? $info['icon'] : $link['icon'];
+    $desc = $info['description'] !== '' ? $info['description'] : $link['description'];
+    $pdo->prepare('UPDATE links SET icon = ?, description = ?, color = ? WHERE id = ?')
+        ->execute([$icon, $desc, '#ffffff', $id]);
+    echo json_encode(['ok' => true, 'name' => $link['name'],
+                      'icon' => $info['icon'] !== '', 'desc' => $info['description'] !== ''],
+                     JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($c === 'refresh_done') {
+    require_admin();
+    set_setting($pdo, 'bulk_refresh_done', '1');
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+/* ---------------- 后台 ---------------- */
+if ($c === 'admin') {
+    require_admin();
+    handle_admin($pdo, $cfg);
+    exit;
+}
+
+/* ---------------- 前台首页 ---------------- */
+render_home($pdo, $cfg);
+
+/* ============================================================ */
+
+function render_home(PDO $pdo, array $cfg): void
+{
+    $cats = $pdo->query('SELECT * FROM categories ORDER BY sort, id')->fetchAll();
+    $where = is_admin() ? '' : 'WHERE is_private = 0';
+    $links = $pdo->query("SELECT * FROM links $where ORDER BY sort, id")->fetchAll();
+    $byCat = [];
+    foreach ($links as $l) $byCat[$l['category_id']][] = $l;
+    $total = count($links);
+    ?>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= e($cfg['site_name']) ?></title>
+<meta name="description" content="<?= e($cfg['site_desc']) ?>">
+<link rel="stylesheet" href="assets/style.css?v=20261213o">
+<style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
+</head>
+<body>
+<aside class="sidebar">
+  <div class="logo"><?= logo_html($cfg) ?><span class="logo-text"><?= e($cfg['site_name']) ?><small>WEB NAVIGATION</small></span></div>
+  <nav class="cat-nav">
+    <a href="#all" class="active" data-cat="all"><span class="cat-ico"><?= svg_icon('grid') ?></span><span class="cat-name">全部站点</span><em><?= $total ?></em></a>
+    <?php foreach ($cats as $cat): ?>
+    <a href="#cat-<?= $cat['id'] ?>" data-cat="<?= $cat['id'] ?>">
+      <span class="cat-ico"><?= category_icon($cat) ?></span>
+      <span class="cat-name"><?= e($cat['name']) ?></span>
+      <em><?= count($byCat[$cat['id']] ?? []) ?></em>
+    </a>
+    <?php endforeach; ?>
+  </nav>
+  <div class="side-foot">
+    <?php if (is_admin()): ?>
+      <a href="index.php?c=admin">后台管理</a> · <a href="index.php?c=logout">退出</a>
+    <?php else: ?>
+      <a href="index.php?c=login">管理员登录</a>
+    <?php endif; ?>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="searchbar">
+    <div class="engines">
+      <?php foreach ($cfg['engines'] as $key => $eng): ?>
+      <button type="button" class="engine<?= $key === array_key_first($cfg['engines']) ? ' active' : '' ?>"
+              data-url="<?= e($eng['url']) ?>"><?= e($eng['name']) ?></button>
+      <?php endforeach; ?>
+    </div>
+    <form id="search-form">
+      <input id="search-input" type="search" placeholder="输入关键词筛选卡片，回车用所选引擎搜全网" autocomplete="off">
+      <button type="submit">搜索</button>
+    </form>
+  </div>
+
+  <?php foreach ($cats as $cat): if (empty($byCat[$cat['id']])) continue; ?>
+  <section class="cat-section" id="cat-<?= $cat['id'] ?>" data-cat="<?= $cat['id'] ?>">
+    <h2><span class="bar"></span><?= e($cat['name']) ?></h2>
+    <div class="cards"<?= !empty($cfg['cards_per_row']) ? ' style="--cols:' . (int)$cfg['cards_per_row'] . '"' : '' ?>>
+      <?php foreach ($byCat[$cat['id']] as $l): ?>
+      <a class="card" href="index.php?c=go&id=<?= $l['id'] ?>" target="_blank" rel="noopener"
+         data-search="<?= e(mb_strtolower($l['name'] . ' ' . $l['description'] . ' ' . host_of($l['url']))) ?>">
+        <?= icon_html($l) ?>
+        <span class="card-text">
+          <span class="card-name" title="<?= e($l['name']) ?>"><span class="card-name-text"><?= e($l['name']) ?></span>
+            <?php if ($l['tag']): ?><span class="tag"><?= e($l['tag']) ?></span><?php endif; ?>
+            <?php if ($l['is_private']): ?><span class="tag tag-private">私有</span><?php endif; ?>
+          </span>
+          <span class="card-desc"><?= e($l['description']) ?></span>
+          <span class="card-host"><?= e(host_of($l['url'])) ?></span>
+        </span>
+      </a>
+      <?php endforeach; ?>
+    </div>
+  </section>
+  <?php endforeach; ?>
+
+  <p class="empty-tip" id="empty-tip" hidden>没有找到匹配的站点，换个关键词试试。</p>
+  <footer><?= e($cfg['site_name']) ?> · 共 <?= $total ?> 个站点 · PHP + SQLite 3</footer>
+</main>
+<script src="assets/app.js?v=20261212c"></script>
+<?php if (is_admin() && empty(get_settings($pdo)['bulk_refresh_done'])): ?>
+<div id="bulk-tip" style="position:fixed;right:18px;bottom:18px;z-index:99;background:#1f2d3d;color:#fff;
+  padding:12px 18px;border-radius:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)">
+  正在一键刷新全部卡片图标与简介…</div>
+<script>
+(function () {
+  var tip = document.getElementById('bulk-tip');
+  fetch('index.php?c=refresh_list').then(function (r) { return r.json(); }).then(function (d) {
+    if (d.done || !d.ids.length) { tip.remove(); return; }
+    var i = 0, total = d.ids.length;
+    function next() {
+      if (i >= total) {
+        fetch('index.php?c=refresh_done').then(function () {
+          tip.textContent = '全部卡片已刷新完成（底色白色、图标与简介已更新），刷新页面查看';
+          setTimeout(function () { location.reload(); }, 1500);
+        });
+        return;
+      }
+      tip.textContent = '正在刷新卡片图标与简介 ' + (i + 1) + ' / ' + total + ' …';
+      fetch('index.php?c=refresh_one&id=' + d.ids[i])
+        .then(function () { i++; next(); })
+        .catch(function () { i++; next(); });
+    }
+    next();
+  }).catch(function () { tip.remove(); });
+})();
+</script>
+<?php endif; ?>
+</body>
+</html>
+    <?php
+}
+
+function render_login(array $cfg, string $error): void
+{
+    ?>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · <?= e($cfg['site_name']) ?></title>
+<link rel="stylesheet" href="assets/style.css?v=20261213o">
+<style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
+</head>
+<body class="login-body">
+<form class="login-box" method="post">
+  <h1><span class="logo-dot"></span><?= e($cfg['site_name']) ?></h1>
+  <?php if ($error): ?><p class="error"><?= e($error) ?></p><?php endif; ?>
+  <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+  <label>用户名<input name="username" required autocomplete="username"></label>
+  <label>密码<input name="password" type="password" required autocomplete="current-password"></label>
+  <button type="submit">登 录</button>
+  <a class="back" href="index.php">← 返回首页</a>
+</form>
+</body>
+</html>
+    <?php
+}
+
+function fetch_site_info(string $url): array
+{
+    $out = ['code' => 0, 'title' => '', 'icon' => '', 'description' => '', 'message' => ''];
+    $host = parse_url($url, PHP_URL_HOST);
+    if (!$host) {
+        return ['code' => 1, 'title' => '', 'icon' => '', 'description' => '', 'message' => '网址格式不正确'];
+    }
+    $html = http_get($url);
+    if ($html === null) {
+        // 页面抓不到时，图标仍可猜 /favicon.ico
+        $icon = guess_favicon($url);
+        $out['icon'] = $icon;
+        $out['message'] = $icon
+            ? '网站名称获取失败，已填入猜测的图标地址，请核对'
+            : '网站名称和图标都获取失败，请手动填写';
+        return $out;
+    }
+    // 标题
+    if (preg_match('/<title[^>]*>(.*?)<\/title>/is', $html, $m)) {
+        $title = html_entity_decode(trim(strip_tags($m[1])), ENT_QUOTES, 'UTF-8');
+        $title = preg_replace('/\s+/u', ' ', $title);
+        // 去掉常见后缀分隔后的站点名噪音时保留完整标题，由用户自行删改
+        // 站点名只取标题主体，去掉 SEO 后缀，如「hao123_上网从这里开始」→「hao123」
+        $short = preg_split('/\s*[-_|–—]\s*/u', $title)[0];
+        if (mb_strlen($short, 'UTF-8') >= 2) $title = trim($short);
+        $out['title'] = mb_substr($title, 0, 30, 'UTF-8');
+    }
+    // SEO 说明：meta description / og:description
+    if (preg_match('/<meta[^>]+name=["\']description["\'][^>]*content=["\']([^"\']*)["\']/i', $html, $m)
+        || preg_match('/<meta[^>]+content=["\']([^"\']*)["\'][^>]*name=["\']description["\']/i', $html, $m)
+        || preg_match('/<meta[^>]+property=["\']og:description["\'][^>]*content=["\']([^"\']*)["\']/i', $html, $m)) {
+        $desc = html_entity_decode(trim($m[1]), ENT_QUOTES, 'UTF-8');
+        $desc = preg_replace('/\s+/u', ' ', $desc);
+        $out['description'] = mb_substr($desc, 0, 120, 'UTF-8');
+    }
+    // 图标：优先 <link rel="icon">
+    if (preg_match_all('/<link[^>]+>/i', $html, $tags)) {
+        foreach ($tags[0] as $tag) {
+            if (preg_match('/rel=["\'][^"\']*icon[^"\']*["\']/i', $tag)
+                && preg_match('/href=["\']([^"\']+)["\']/i', $tag, $m)) {
+                $out['icon'] = absolutize_url($url, html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'));
+                break;
+            }
+        }
+    }
+    if ($out['icon'] === '') $out['icon'] = guess_favicon($url);
+
+    if ($out['title'] === '' && $out['icon'] === '') {
+        $out['message'] = '网站名称和图标都获取失败，请手动填写';
+    } elseif ($out['title'] === '') {
+        $out['message'] = '图标已获取，网站名称获取失败，请手动填写';
+    } elseif ($out['icon'] === '') {
+        $out['message'] = '名称已获取，图标获取失败，可留空用首字图标';
+    } else {
+        $out['message'] = '已自动获取名称、图标和简介，请核对后保存';
+    }
+    return $out;
+}
+
+function http_get(string $url): ?string
+{
+    $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 5,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_USERAGENT => $ua,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_ENCODING => '',
+        ]);
+        $body = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($body === false || $code >= 400) return null;
+        return substr($body, 0, 512 * 1024);
+    }
+    $ctx = stream_context_create([
+        'http' => ['timeout' => 8, 'user_agent' => $ua, 'follow_location' => 1],
+        'ssl' => ['verify_peer' => false, 'verify_peer_name' => false],
+    ]);
+    $body = @file_get_contents($url, false, $ctx, 0, 512 * 1024);
+    return $body === false ? null : $body;
+}
+
+function guess_favicon(string $url): string
+{
+    $p = parse_url($url);
+    if (empty($p['scheme']) || empty($p['host'])) return '';
+    $origin = $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+    // 依次探测常见图标路径（和专业抓取工具一样的顺序）
+    $paths = ['/favicon.ico', '/favicon.svg', '/favicon.png', '/icon.svg', '/icon.png',
+              '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/favicon.gif'];
+    foreach ($paths as $path) {
+        $icon = $origin . $path;
+        if (!function_exists('curl_init')) return $icon;
+        $ch = curl_init($icon);
+        curl_setopt_array($ch, [
+            CURLOPT_NOBODY => true, CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 4, CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
+        ]);
+        curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $type = curl_getinfo($ch, CURLINFO_CONTENT_TYPE) ?: '';
+        curl_close($ch);
+        if ($code >= 200 && $code < 400 && strpos($type, 'text/html') !== 0) return $icon;
+    }
+    // 都没有时用图标服务按域名取（1Panel 这类 favicon.ico 是 404 的站点靠这个）
+    return 'https://icons.duckduckgo.com/ip3/' . $p['host'] . '.ico';
+}
+
+function absolutize_url(string $base, string $rel): string
+{
+    if (preg_match('#^https?://#i', $rel)) return $rel;
+    $p = parse_url($base);
+    $origin = $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+    if (strpos($rel, '//') === 0) return $p['scheme'] . ':' . $rel;
+    if (strpos($rel, '/') === 0) return $origin . $rel;
+    $dir = isset($p['path']) ? preg_replace('#/[^/]*$#', '/', $p['path']) : '/';
+    return $origin . $dir . $rel;
+}
+
+function handle_admin(PDO $pdo, array $cfg): void
+{
+    $msg = '';
+    if (!empty($_SESSION['flash_msg'])) {
+        $msg = $_SESSION['flash_msg'];
+        unset($_SESSION['flash_msg']);
+    }
+    $tab = $_GET['tab'] ?? 'overview';
+    if (!empty($_GET['edit'])) $tab = 'add';
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        csrf_check();
+        $act = $_POST['action'] ?? '';
+
+        if ($act === 'save_link') {
+            $data = [
+                (int)$_POST['category_id'],
+                trim($_POST['name']),
+                trim($_POST['url']),
+                trim($_POST['url_backup'] ?? ''),
+                trim($_POST['icon'] ?? ''),
+                trim($_POST['color'] ?? '#ffffff'),
+                trim($_POST['description'] ?? ''),
+                trim($_POST['tag'] ?? ''),
+                isset($_POST['is_private']) ? 1 : 0,
+                (int)($_POST['sort'] ?? 0),
+            ];
+            if ($data[1] === '' || $data[2] === '') {
+                $msg = '名称和网址不能为空';
+                $tab = 'add';
+            } elseif (!empty($_POST['id'])) {
+                $data[] = (int)$_POST['id'];
+                $pdo->prepare('UPDATE links SET category_id=?,name=?,url=?,url_backup=?,icon=?,color=?,
+                    description=?,tag=?,is_private=?,sort=? WHERE id=?')->execute($data);
+                $msg = '站点已更新';
+                $tab = 'links';
+            } else {
+                $pdo->prepare('INSERT INTO links
+                    (category_id,name,url,url_backup,icon,color,description,tag,is_private,sort)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)')->execute($data);
+                $msg = '站点已添加';
+                $tab = 'links';
+            }
+        } elseif ($act === 'delete_link') {
+            $pdo->prepare('DELETE FROM links WHERE id = ?')->execute([(int)$_POST['id']]);
+            $msg = '站点已删除';
+            $tab = 'links';
+        } elseif ($act === 'save_category') {
+            $name = trim($_POST['name']);
+            $icon = trim($_POST['icon'] ?? '');
+            $sort = (int)($_POST['sort'] ?? 0);
+            if ($name === '') {
+                $msg = '分类名称不能为空';
+            } elseif (!empty($_POST['id'])) {
+                $pdo->prepare('UPDATE categories SET name=?, icon=?, sort=? WHERE id=?')
+                    ->execute([$name, $icon, $sort, (int)$_POST['id']]);
+                $msg = '分类已更新';
+            } else {
+                $pdo->prepare('INSERT INTO categories (name, icon, sort) VALUES (?, ?, ?)')
+                    ->execute([$name, $icon, $sort]);
+                $msg = '分类已添加';
+            }
+            $tab = 'cats';
+        } elseif ($act === 'delete_category') {
+            $pdo->prepare('DELETE FROM categories WHERE id = ?')->execute([(int)$_POST['id']]);
+            $msg = '分类及其站点已删除';
+            $tab = 'cats';
+        } elseif ($act === 'save_basic') {
+            set_setting($pdo, 'site_name', trim($_POST['site_name'] ?? ''));
+            set_setting($pdo, 'site_desc', trim($_POST['site_desc'] ?? ''));
+            set_setting($pdo, 'site_logo', trim($_POST['site_logo'] ?? ''));
+            $color = trim($_POST['theme_color'] ?? '');
+            if (preg_match('/^#[0-9a-fA-F]{6}$/', $color)) {
+                set_setting($pdo, 'theme_color', $color);
+            }
+            $cols = (int)($_POST['cards_per_row'] ?? 0);
+            set_setting($pdo, 'cards_per_row', (string)max(0, min(8, $cols)));
+            $msg = '基本设置已保存，刷新前台即可看到效果';
+            $tab = 'basic';
+            foreach (get_settings($pdo) as $k => $v) {
+                if ($v !== '') $cfg[$k] = $v;
+            }
+        } elseif ($act === 'change_password') {
+            if (strlen($_POST['password'] ?? '') < 6) {
+                $msg = '新密码至少 6 位';
+            } else {
+                $pdo->prepare('UPDATE admin SET password_hash = ? WHERE id = 1')
+                    ->execute([password_hash($_POST['password'], PASSWORD_DEFAULT)]);
+                $msg = '密码已修改';
+            }
+            $tab = 'settings';
+        } elseif ($act === 'upgrade_remote') {
+            $_SESSION['flash_msg'] = handle_upgrade_remote($pdo);
+            header('Location: index.php?c=admin&tab=upgrade');
+            exit;
+        } elseif ($act === 'upgrade' || $act === 'upgrade_local') {
+            // 升级后跳转刷新：避免旧代码的警告残留在页面上，也防止刷新重复提交
+            $_SESSION['flash_msg'] = $act === 'upgrade'
+                ? handle_upgrade_upload() : handle_upgrade_local();
+            header('Location: index.php?c=admin&tab=upgrade');
+            exit;
+        } elseif ($act === 'restore_db') {
+            $tab = 'backup';
+            if (empty($_FILES['db_file']['tmp_name'])) {
+                $msg = '请选择要恢复的 .db 备份文件';
+            } else {
+                $head = file_get_contents($_FILES['db_file']['tmp_name'], false, null, 0, 16);
+                if (strpos($head, 'SQLite format 3') !== 0) {
+                    $msg = '恢复失败：这不是有效的 SQLite 数据库文件';
+                } else {
+                    try {
+                        $test = new PDO('sqlite:' . $_FILES['db_file']['tmp_name']);
+                        $tables = $test->query(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        )->fetchAll(PDO::FETCH_COLUMN);
+                        $test = null;
+                        if (!in_array('categories', $tables) || !in_array('links', $tables)) {
+                            $msg = '恢复失败：数据库里没有分类/站点表，不是本程序的备份';
+                        } else {
+                            $dbPath = $cfg['db_path'];
+                            $backupDir = dirname($dbPath) . '/backups';
+                            if (!is_dir($backupDir)) mkdir($backupDir, 0775, true);
+                            copy($dbPath, $backupDir . '/before-restore-' . date('Ymd-His') . '.db');
+                            $pdo = null;
+                            copy($_FILES['db_file']['tmp_name'], $dbPath);
+                            $msg = '恢复成功：数据已还原（恢复前的数据库已备份到 data/backups/），刷新页面查看';
+                        }
+                    } catch (Exception $ex) {
+                        $msg = '恢复失败：' . $ex->getMessage();
+                    }
+                }
+            }
+        } elseif ($act === 'import_json') {
+            $tab = 'backup';
+            if (empty($_FILES['backup_file']['tmp_name'])) {
+                $msg = '请选择要导入的 JSON 备份文件';
+            } else {
+                $json = file_get_contents($_FILES['backup_file']['tmp_name']);
+                $data = json_decode($json, true);
+                if (!is_array($data) || !isset($data['categories'], $data['links'])) {
+                    $msg = '文件格式不正确，请选择本程序导出的 JSON 备份';
+                } else {
+                    $pdo->beginTransaction();
+                    try {
+                        $pdo->exec('DELETE FROM links');
+                        $pdo->exec('DELETE FROM categories');
+                        $catStmt = $pdo->prepare('INSERT INTO categories (id, name, icon, sort) VALUES (?, ?, ?, ?)');
+                        foreach ($data['categories'] as $cat) {
+                            $catStmt->execute([$cat['id'], $cat['name'], $cat['icon'] ?? '', $cat['sort'] ?? 0]);
+                        }
+                        $linkStmt = $pdo->prepare('INSERT INTO links
+                            (id, category_id, name, url, url_backup, icon, color, description, tag, is_private, sort, clicks)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                        foreach ($data['links'] as $l) {
+                            $linkStmt->execute([
+                                $l['id'], $l['category_id'], $l['name'], $l['url'],
+                                $l['url_backup'] ?? '', $l['icon'] ?? '', $l['color'] ?? '#ffffff',
+                                $l['description'] ?? '', $l['tag'] ?? '', $l['is_private'] ?? 0,
+                                $l['sort'] ?? 0, $l['clicks'] ?? 0,
+                            ]);
+                        }
+                        $pdo->commit();
+                        $msg = '导入成功：' . count($data['categories']) . ' 个分类、'
+                             . count($data['links']) . ' 个站点（已覆盖原有数据）';
+                    } catch (Exception $ex) {
+                        $pdo->rollBack();
+                        $msg = '导入失败：' . $ex->getMessage();
+                    }
+                }
+            }
+        }
+    }
+
+    $cats = $pdo->query('SELECT * FROM categories ORDER BY sort, id')->fetchAll();
+
+    // 站点列表：分类筛选 + 关键词 + 分页
+    $filterCat = (int)($_GET['cat'] ?? 0);
+    $kw = trim($_GET['kw'] ?? '');
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $perPage = 20;
+    $where = [];
+    $params = [];
+    if ($filterCat > 0) { $where[] = 'l.category_id = ?'; $params[] = $filterCat; }
+    if ($kw !== '') {
+        $where[] = '(l.name LIKE ? OR l.url LIKE ? OR l.description LIKE ?)';
+        $params[] = "%$kw%"; $params[] = "%$kw%"; $params[] = "%$kw%";
+    }
+    $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM links l $whereSql");
+    $countStmt->execute($params);
+    $totalLinks = (int)$countStmt->fetchColumn();
+    $totalPages = max(1, (int)ceil($totalLinks / $perPage));
+    $page = min($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
+    $listStmt = $pdo->prepare(
+        "SELECT l.*, cat.name AS category_name FROM links l
+         JOIN categories cat ON cat.id = l.category_id $whereSql
+         ORDER BY cat.sort, l.sort, l.id LIMIT $perPage OFFSET $offset"
+    );
+    $listStmt->execute($params);
+    $links = $listStmt->fetchAll();
+
+    $edit = null;
+    if (!empty($_GET['edit'])) {
+        $stmt = $pdo->prepare('SELECT * FROM links WHERE id = ?');
+        $stmt->execute([(int)$_GET['edit']]);
+        $edit = $stmt->fetch() ?: null;
+    }
+
+    $statCats = count($cats);
+    $statLinks = (int)$pdo->query('SELECT COUNT(*) FROM links')->fetchColumn();
+    $statClicks = (int)$pdo->query('SELECT COALESCE(SUM(clicks),0) FROM links')->fetchColumn();
+    $dbSize = file_exists($cfg['db_path']) ? filesize($cfg['db_path']) : 0;
+
+    $versionFile = __DIR__ . '/version.txt';
+    $appVersion = file_exists($versionFile) ? ltrim(trim(file_get_contents($versionFile)), 'vV') : '1.0.0';
+    $tabs = [
+        'overview' => ['chart', '概　　览'],
+        'basic' => ['settings', '基本设置'],
+        'add' => ['plus', $edit ? '编辑站点' : '添加站点'],
+        'links' => ['link', '全部站点'],
+        'cats' => ['folder', '分类管理'],
+        'backup' => ['save', '数据备份'],
+        'settings' => ['key', '修改密码'],
+        'upgrade' => ['rocket', '在线升级'],
+    ];
+    ?>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>后台管理 · <?= e($cfg['site_name']) ?></title>
+<link rel="stylesheet" href="assets/style.css?v=20261213o">
+<style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
+</head>
+<body>
+<aside class="sidebar admin-sidebar">
+  <div class="logo"><?= logo_html($cfg) ?><span class="logo-text"><?= e($cfg['site_name']) ?><small>WEB NAVIGATION</small></span></div>
+  <nav class="cat-nav">
+    <div class="nav-label">功能菜单</div>
+    <?php foreach ($tabs as $key => $item): ?>
+    <a href="index.php?c=admin&tab=<?= $key ?>" class="<?= $tab === $key ? 'active' : '' ?>">
+      <span class="cat-ico"><?= svg_icon($item[0]) ?></span><span class="cat-name"><?= $item[1] ?></span>
+    </a>
+    <?php endforeach; ?>
+  </nav>
+  <div class="side-foot">
+    版本 v<?= e($appVersion) ?><br><a href="index.php">查看前台</a> · <a href="index.php?c=logout">退出登录</a>
+  </div>
+</aside>
+
+<main class="main admin-main">
+  <?php if ($msg): ?><p class="notice"><?= e($msg) ?></p><?php endif; ?>
+
+  <?php if ($tab === 'overview'): ?>
+  <section class="panel">
+    <h2>概览</h2>
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-num"><?= $statCats ?></div><div>分类</div></div>
+      <div class="stat-card"><div class="stat-num"><?= $statLinks ?></div><div>站点</div></div>
+      <div class="stat-card"><div class="stat-num"><?= $statClicks ?></div><div>总点击</div></div>
+      <div class="stat-card"><div class="stat-num"><?= round($dbSize / 1024, 1) ?> KB</div><div>数据库大小</div></div>
+    </div>
+    <p class="hint">常用操作：<a href="index.php?c=admin&tab=add">添加站点</a> ·
+      <a href="index.php?c=admin&tab=links">管理站点</a> ·
+      <a href="index.php?c=admin&tab=backup">备份数据</a></p>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($tab === 'add'): ?>
+  <section class="panel">
+    <h2><?= $edit ? '编辑站点' : '添加站点' ?></h2>
+    <form method="post" class="form-grid" id="link-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="save_link">
+      <input type="hidden" name="id" value="<?= $edit['id'] ?? '' ?>">
+      <label class="span2">网址 *
+        <span class="url-row">
+          <input name="url" id="f-url" required value="<?= e($edit['url'] ?? '') ?>"
+                 placeholder="例：https://map.baidu.com，填好后点右侧按钮自动获取名称和图标">
+          <button type="button" id="fetch-btn">自动获取</button>
+        </span>
+        <span class="hint" id="fetch-tip"></span>
+      </label>
+      <label>站点名称 *
+        <input name="name" id="f-name" required value="<?= e($edit['name'] ?? '') ?>" placeholder="例：百度地图">
+      </label>
+      <label>图标地址（留空自动用名称首字）
+        <input name="icon" id="f-icon" value="<?= e($edit['icon'] ?? '') ?>" placeholder="例：https://www.baidu.com/favicon.ico">
+      </label>
+      <label>分类
+        <select name="category_id">
+          <?php foreach ($cats as $cat): ?>
+          <option value="<?= $cat['id'] ?>"<?= ($edit && $edit['category_id'] == $cat['id']) ? ' selected' : '' ?>>
+            <?= e($cat['name']) ?>
+          </option>
+          <?php endforeach; ?>
+        </select>
+      </label>
+      <label>简介
+        <input name="description" id="f-desc" value="<?= e($edit['description'] ?? '') ?>" placeholder="一句话介绍，自动获取时会填入网站 SEO 说明">
+      </label>
+      <label>标签
+        <input name="tag" value="<?= e($edit['tag'] ?? '') ?>" placeholder="例：热门 / 推荐，可留空">
+      </label>
+      <label>备用网址
+        <input name="url_backup" value="<?= e($edit['url_backup'] ?? '') ?>" placeholder="内网地址等，可留空">
+      </label>
+      <label>图标底色
+        <input name="color" type="color" value="<?= e($edit['color'] ?? '#ffffff') ?>">
+      </label>
+      <label>排序（小在前）
+        <input name="sort" type="number" value="<?= e($edit['sort'] ?? 0) ?>">
+      </label>
+      <label class="check">
+        <input name="is_private" type="checkbox" value="1"<?= ($edit && $edit['is_private']) ? ' checked' : '' ?>>
+        私有链接（仅登录后可见）
+      </label>
+      <div class="form-actions">
+        <button type="submit"><?= $edit ? '保存修改' : '添加站点' ?></button>
+        <?php if ($edit): ?><a href="index.php?c=admin&tab=links">取消编辑</a><?php endif; ?>
+      </div>
+    </form>
+  </section>
+  <script>
+  (function () {
+    var btn = document.getElementById('fetch-btn');
+    var tip = document.getElementById('fetch-tip');
+    var urlInput = document.getElementById('f-url');
+    var nameInput = document.getElementById('f-name');
+    var iconInput = document.getElementById('f-icon');
+    var descInput = document.getElementById('f-desc');
+    function doFetch() {
+      var url = urlInput.value.trim();
+      if (!url) { tip.textContent = '请先填写网址'; tip.className = 'hint warn'; return; }
+      btn.disabled = true;
+      btn.textContent = '获取中…';
+      tip.textContent = '';
+      fetch('index.php?c=fetch&url=' + encodeURIComponent(url))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.title) nameInput.value = d.title;
+          if (d.icon) iconInput.value = d.icon;
+          if (d.description) descInput.value = d.description;
+          tip.textContent = d.message || '';
+          tip.className = 'hint' + ((d.title && d.icon) ? ' ok' : ' warn');
+        })
+        .catch(function () {
+          tip.textContent = '获取失败，请手动填写名称和图标';
+          tip.className = 'hint warn';
+        })
+        .finally(function () {
+          btn.disabled = false;
+          btn.textContent = '自动获取';
+        });
+    }
+    btn.addEventListener('click', doFetch);
+    // 网址填好离开输入框、且名称还空着时，自动获取一次
+    urlInput.addEventListener('blur', function () {
+      if (urlInput.value.trim() && !nameInput.value.trim()) doFetch();
+    });
+  })();
+  </script>
+  <?php endif; ?>
+
+  <?php if ($tab === 'links'): ?>
+  <section class="panel">
+    <h2>全部站点（<?= $totalLinks ?>）</h2>
+    <form method="get" class="filter-bar">
+      <input type="hidden" name="c" value="admin">
+      <input type="hidden" name="tab" value="links">
+      <select name="cat" onchange="this.form.submit()">
+        <option value="0">全部分类</option>
+        <?php foreach ($cats as $cat): ?>
+        <option value="<?= $cat['id'] ?>"<?= $filterCat === (int)$cat['id'] ? ' selected' : '' ?>>
+          <?= e($cat['name']) ?>
+        </option>
+        <?php endforeach; ?>
+      </select>
+      <input name="kw" value="<?= e($kw) ?>" placeholder="搜索名称 / 网址 / 简介">
+      <button type="submit">筛选</button>
+      <?php if ($filterCat || $kw): ?><a href="index.php?c=admin&tab=links">清除筛选</a><?php endif; ?>
+      <a class="add-link" href="index.php?c=admin&tab=add">＋ 添加站点</a>
+    </form>
+    <table class="table">
+      <tr><th>图标</th><th>名称</th><th>分类</th><th>网址</th><th>点击</th><th>操作</th></tr>
+      <?php foreach ($links as $l): ?>
+      <tr>
+        <td><?= icon_html($l) ?></td>
+        <td><?= e($l['name']) ?><?= $l['is_private'] ? ' <span class="tag tag-private">私有</span>' : '' ?></td>
+        <td><?= e($l['category_name']) ?></td>
+        <td class="url-cell"><?= e($l['url']) ?></td>
+        <td><?= (int)$l['clicks'] ?></td>
+        <td class="ops">
+          <a href="index.php?c=admin&edit=<?= $l['id'] ?>">编辑</a>
+          <form method="post" onsubmit="return confirm('删除这个站点？')">
+            <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+            <input type="hidden" name="action" value="delete_link">
+            <input type="hidden" name="id" value="<?= $l['id'] ?>">
+            <button class="danger" type="submit">删除</button>
+          </form>
+        </td>
+      </tr>
+      <?php endforeach; ?>
+      <?php if (!$links): ?><tr><td colspan="6" class="empty-tip">没有符合条件的站点</td></tr><?php endif; ?>
+    </table>
+    <?php if ($totalPages > 1): ?>
+    <nav class="pagination">
+      <?php
+      $qs = ['c' => 'admin', 'tab' => 'links', 'cat' => $filterCat, 'kw' => $kw];
+      for ($i = 1; $i <= $totalPages; $i++):
+          $qs['page'] = $i;
+      ?>
+      <a class="<?= $i === $page ? 'active' : '' ?>"
+         href="index.php?<?= http_build_query($qs) ?>"><?= $i ?></a>
+      <?php endfor; ?>
+      <span class="page-info">第 <?= $page ?> / <?= $totalPages ?> 页</span>
+    </nav>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($tab === 'cats'): ?>
+  <section class="panel">
+    <h2>分类管理</h2>
+    <form method="post" class="inline-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="save_category">
+      <span class="cat-icon-preview" id="cat-icon-preview"><?= svg_icon('grid') ?></span>
+    <details class="icon-dropdown" id="icon-dropdown">
+      <summary>选择分类图标 <span class="dropdown-arrow">▾</span></summary>
+      <div class="icon-grid" id="icon-grid">
+        <?php foreach (['search','users','play','code','cloud','briefcase','book','bag','wrench','music','game','news','wallet','home','plane','camera','monitor','phone','star','heart','globe','folder','cap','bike','car','map','compass','sun','coffee','gift','bell','mail','message','calendar','clock','database','server','shield','lock','image','headphones','cpu','wifi','download','eye','zap','flame','grid'] as $key): ?>
+        <button type="button" class="icon-choice" data-icon="<?= $key ?>"><?= svg_icon($key) ?></button>
+        <?php endforeach; ?>
+      </div>
+    </details>
+      <input type="hidden" name="icon" id="cat-icon-input" value="grid">
+    <input name="name" required placeholder="新分类名称，例：我的收藏">
+      <input name="sort" type="number" value="0" title="排序">
+      <button type="submit">添加分类</button>
+    </form>
+    <script>
+    (function () {
+      var grid = document.getElementById('icon-grid');
+      var input = document.getElementById('cat-icon-input');
+      var preview = document.getElementById('cat-icon-preview');
+      var dropdown = document.getElementById('icon-dropdown');
+      grid.querySelectorAll('.icon-choice').forEach(function (b) {
+        b.addEventListener('click', function () {
+          input.value = b.dataset.icon;
+          preview.innerHTML = b.innerHTML;
+          grid.querySelectorAll('.icon-choice').forEach(function (x) { x.classList.remove('picked'); });
+          b.classList.add('picked');
+          dropdown.removeAttribute('open');
+        });
+      });
+    })();
+    </script>
+    <ul class="cat-list">
+      <?php foreach ($cats as $cat): ?>
+      <li>
+        <form method="post" class="inline-form cat-edit">
+          <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+          <input type="hidden" name="action" value="save_category">
+          <input type="hidden" name="id" value="<?= $cat['id'] ?>">
+          <span class="cat-icon-preview dark"><?= category_icon($cat) ?></span>
+          <input type="hidden" name="icon" value="<?= preg_match('/^[a-z]+$/', $cat['icon'] ?? '') ? e($cat['icon']) : '' ?>">
+          <input name="name" value="<?= e($cat['name']) ?>" required>
+          <input name="sort" type="number" value="<?= (int)$cat['sort'] ?>" title="排序">
+          <button type="submit">保存</button>
+        </form>
+        <form method="post" onsubmit="return confirm('删除该分类及其全部站点？')">
+          <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+          <input type="hidden" name="action" value="delete_category">
+          <input type="hidden" name="id" value="<?= $cat['id'] ?>">
+          <button class="danger" type="submit">删除</button>
+        </form>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($tab === 'basic'): ?>
+  <section class="panel">
+    <h2>基本设置</h2>
+    <form method="post" class="form-grid">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="save_basic">
+      <label>网站名称
+        <input name="site_name" value="<?= e($cfg['site_name']) ?>" placeholder="例：网站导航">
+      </label>
+      <label>网站图标地址（Logo，留空用默认图标）
+        <input name="site_logo" value="<?= e($cfg['site_logo'] ?? '') ?>" placeholder="例：https://example.com/logo.png">
+      </label>
+      <label class="span2">网站简介
+        <input name="site_desc" value="<?= e($cfg['site_desc']) ?>" placeholder="例：常用站点，一处直达">
+      </label>
+      <label>主题颜色
+        <span class="url-row">
+          <input name="theme_color" id="theme-color" type="color" value="<?= e($cfg['theme_color']) ?>">
+        </span>
+      </label>
+      <label>预设配色
+        <span class="preset-row">
+          <?php foreach (['#20a53a' => '宝塔绿', '#1e88e5' => '天空蓝', '#fb8c00' => '活力橙',
+                          '#e53935' => '中国红', '#00897b' => '松石青', '#3949ab' => '靛蓝'] as $hex => $label): ?>
+          <button type="button" class="preset" title="<?= $label ?>"
+                  style="background:<?= $hex ?>" data-color="<?= $hex ?>"></button>
+          <?php endforeach; ?>
+        </span>
+      </label>
+      <label>前台每排卡片数
+        <select name="cards_per_row">
+          <?php $cols = (int)($cfg['cards_per_row'] ?? 0); ?>
+          <option value="0" <?= $cols === 0 ? 'selected' : '' ?>>自动（按屏幕宽度）</option>
+          <?php for ($i = 2; $i <= 8; $i++): ?>
+          <option value="<?= $i ?>" <?= $cols === $i ? 'selected' : '' ?>><?= $i ?> 个 / 排</option>
+          <?php endfor; ?>
+        </select>
+      </label>
+      <div class="form-actions">
+        <button type="submit">保存设置</button>
+      </div>
+    </form>
+    <script>
+    document.querySelectorAll('.preset').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.getElementById('theme-color').value = b.dataset.color;
+      });
+    });
+    </script>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($tab === 'backup'): ?>
+  <section class="panel">
+    <h2>数据备份</h2>
+    <p class="hint">当前数据库大小 <?= round($dbSize / 1024, 1) ?> KB，共 <?= $statCats ?> 个分类、<?= $statLinks ?> 个站点。</p>
+    <div class="backup-actions">
+      <a class="btn-link" href="index.php?c=backup&type=db">下载数据库备份（.db）</a>
+      <a class="btn-link" href="index.php?c=backup&type=json">导出 JSON 备份</a>
+    </div>
+    <p class="hint">恢复方式：.db 文件直接覆盖服务器上的 <code>data/nav.db</code>；
+      JSON 备份用下面的导入功能恢复（会覆盖现有分类和站点，管理员账号不受影响）。</p>
+    <form method="post" enctype="multipart/form-data" class="inline-form"
+          onsubmit="return confirm('导入会覆盖现有全部分类和站点，确定继续？')">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="import_json">
+      <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="backup_file" accept=".json,application/json" required hidden><span class="file-name">未选择任何文件</span></label>
+      <button type="submit">导入 JSON 备份</button>
+    </form>
+    <h3>用 .db 文件恢复</h3>
+    <p class="hint">选择之前下载的数据库备份（.db）上传恢复，分类、站点、设置、管理员账号会一并还原为备份时的状态。</p>
+    <form method="post" enctype="multipart/form-data" class="inline-form"
+          onsubmit="return confirm('恢复会覆盖当前全部数据，确定继续？（当前数据库会自动备份）')">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="restore_db">
+      <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="db_file" accept=".db" required hidden><span class="file-name">未选择任何文件</span></label>
+      <button type="submit">恢复数据库</button>
+    </form>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($tab === 'upgrade'): ?>
+  <section class="panel">
+    <h2>在线升级</h2>
+    <p class="hint">当前版本 v<?= e($appVersion) ?>。上传新版源码压缩包（zip），程序会自动覆盖更新，
+      <strong>不会动你的数据库（data/）和配置文件（config.php）</strong>，
+      升级前会自动把旧文件备份到 <code>data/backups/</code>，出问题可手动还原。</p>
+    <?php if (!class_exists('ZipArchive')): ?>
+    <p class="notice">服务器 PHP 未开启 zip 扩展，无法在线升级。请在宝塔 PHP 设置里安装 zip 扩展，或手动上传覆盖。</p>
+    <?php else: ?>
+    <form method="post" enctype="multipart/form-data" class="inline-form"
+          onsubmit="return confirm('确定用这个压缩包升级？旧文件会自动备份。')">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="upgrade">
+      <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="upgrade_file" accept=".zip,application/zip" required hidden><span class="file-name">未选择任何文件</span></label>
+      <button type="submit">上传并升级</button>
+    </form>
+    <p class="hint">压缩包结构：根目录直接包含 index.php，或只包含一个源码文件夹均可。</p>
+    <h3>远程在线升级</h3>
+    <p class="hint">填入更新清单地址（version.json），点检查后程序会自动下载新版 zip 并升级，
+      无需手动上传。清单格式：<code>{"version":"1.3.1","url":"https://…/导航源码.zip","sha256":"…","notes":"更新说明"}</code>，
+      sha256 可留空（填了会校验完整性）。</p>
+    <form method="post" class="inline-form"
+          onsubmit="return confirm('检查远程更新并在有新版时自动升级？旧文件会自动备份。')">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="upgrade_remote">
+      <input name="manifest_url" style="flex:1;min-width:280px"
+             value="<?= e(get_settings($pdo)['update_manifest_url'] ?? '') ?>"
+             placeholder="如 https://你的域名/nav/version.json">
+      <button type="submit">检查并升级</button>
+    </form>
+    <h3>方式二：从服务器本地文件升级（浏览器上传被防火墙拦截时用）</h3>
+    <p class="hint">先用宝塔文件管理把新版 zip 传到站点根目录（或 <code>data/</code> 目录），
+      再在下面填文件名点升级，全程不经过浏览器上传。升级过程会写日志到
+      <code>data/upgrade.log</code>，中途断开时看日志最后一行就知道卡在哪一步。</p>
+    <form method="post" class="inline-form"
+          onsubmit="return confirm('确定用服务器上的这个压缩包升级？旧文件会自动备份。')">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="upgrade_local">
+      <input name="local_file" required placeholder="如 导航源码.zip（只填文件名）">
+      <button type="submit">从本地文件升级</button>
+    </form>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($tab === 'settings'): ?>
+  <section class="panel">
+    <h2>修改管理员密码</h2>
+    <form method="post" class="inline-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="change_password">
+      <input name="password" type="password" required minlength="6" placeholder="新密码（至少 6 位）">
+      <button type="submit">修改密码</button>
+    </form>
+  </section>
+  <?php endif; ?>
+</main>
+<script>
+document.querySelectorAll('.file-picker input[type=file]').forEach(function (input) {
+  input.addEventListener('change', function () {
+    var name = input.files.length ? input.files[0].name : '未选择任何文件';
+    input.parentNode.querySelector('.file-name').textContent = name;
+  });
+});
+</script>
+
+<?php if (is_admin() && empty(get_settings($pdo)['bulk_refresh_done'])): ?>
+<div id="bulk-tip" style="position:fixed;right:18px;bottom:18px;z-index:99;background:#1f2d3d;color:#fff;
+  padding:12px 18px;border-radius:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)">
+  正在一键刷新全部卡片图标与简介…</div>
+<script>
+(function () {
+  var tip = document.getElementById('bulk-tip');
+  fetch('index.php?c=refresh_list').then(function (r) { return r.json(); }).then(function (d) {
+    if (d.done || !d.ids.length) { tip.remove(); return; }
+    var i = 0, total = d.ids.length;
+    function next() {
+      if (i >= total) {
+        fetch('index.php?c=refresh_done').then(function () {
+          tip.textContent = '全部卡片已刷新完成（底色白色、图标与简介已更新），刷新页面查看';
+          setTimeout(function () { location.reload(); }, 1500);
+        });
+        return;
+      }
+      tip.textContent = '正在刷新卡片图标与简介 ' + (i + 1) + ' / ' + total + ' …';
+      fetch('index.php?c=refresh_one&id=' + d.ids[i])
+        .then(function () { i++; next(); })
+        .catch(function () { i++; next(); });
+    }
+    next();
+  }).catch(function () { tip.remove(); });
+})();
+</script>
+<?php endif; ?>
+</body>
+</html>
+    <?php
+}
+
+/* ---------------- 在线升级：zip 覆盖，保留 data/ 与 config.php ----------------
+   两种来源：浏览器上传，或服务器本地文件（宝塔先把 zip 传到站点根目录/data/，
+   后台填文件名升级，绕开浏览器上传被防火墙/WAF 拦截的情况）。
+   每一步写 data/upgrade.log；请求中途断开时，日志最后一行即卡住的位置，
+   完全没有新日志则说明请求没到达 PHP（多半被防火墙拦截）。 */
+function upgrade_log(string $step): void
+{
+    $logDir = __DIR__ . '/data';
+    if (is_dir($logDir) && is_writable($logDir)) {
+        @file_put_contents($logDir . '/upgrade.log',
+            date('Y-m-d H:i:s') . ' ' . $step . PHP_EOL, FILE_APPEND);
+    }
+}
+
+function handle_upgrade_upload(): string
+{
+    if (!class_exists('ZipArchive')) {
+        return '升级失败：服务器 PHP 未开启 zip 扩展';
+    }
+    $err = $_FILES['upgrade_file']['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($err !== UPLOAD_ERR_OK || empty($_FILES['upgrade_file']['tmp_name'])) {
+        $tips = [
+            UPLOAD_ERR_INI_SIZE   => '文件超过 PHP 的 upload_max_filesize 限制',
+            UPLOAD_ERR_FORM_SIZE  => '文件超过表单大小限制',
+            UPLOAD_ERR_PARTIAL    => '文件只上传了一部分，网络中断',
+            UPLOAD_ERR_NO_FILE    => '没有选择文件',
+            UPLOAD_ERR_NO_TMP_DIR => '服务器缺少临时目录',
+            UPLOAD_ERR_CANT_WRITE => '服务器临时目录不可写',
+        ];
+        return '升级失败：上传出错（' . ($tips[$err] ?? '错误码 ' . $err) . '）';
+    }
+    return handle_upgrade_from_zip($_FILES['upgrade_file']['tmp_name'], '浏览器上传');
+}
+
+function handle_upgrade_local(): string
+{
+    if (!class_exists('ZipArchive')) {
+        return '升级失败：服务器 PHP 未开启 zip 扩展';
+    }
+    // 只接受文件名，不接受路径，防止读到站点目录之外的文件
+    $name = basename(trim($_POST['local_file'] ?? ''));
+    if ($name === '' || strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'zip') {
+        return '升级失败：请填写 zip 文件名（只填文件名，如 导航源码.zip）';
+    }
+    foreach ([__DIR__, __DIR__ . '/data'] as $dir) {
+        if (is_file($dir . '/' . $name)) {
+            return handle_upgrade_from_zip($dir . '/' . $name, '本地文件 ' . $name);
+        }
+    }
+    return '升级失败：站点根目录和 data/ 里都没找到 ' . $name
+         . '，请先用宝塔文件管理把 zip 传到站点根目录，再回来点升级';
+}
+
+function handle_upgrade_from_zip(string $zipPath, string $sourceLabel): string
+{
+    $root = __DIR__;
+    upgrade_log('开始升级（来源：' . $sourceLabel . '）');
+    $tmpDir = $root . '/data/upgrade_tmp_' . date('YmdHis');
+    $zip = new ZipArchive();
+    if ($zip->open($zipPath) !== true) {
+        upgrade_log('失败：压缩包无法打开');
+        return '升级失败：压缩包无法打开，请确认是 zip 格式';
+    }
+    // 安全检查：拒绝路径穿越条目
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $name = str_replace('\\', '/', $zip->getNameIndex($i));
+        if (strpos($name, '..') !== false || strpos($name, '/') === 0
+            || preg_match('#^[a-zA-Z]:/#', $name)) {
+            $zip->close();
+            upgrade_log('失败：压缩包包含不安全路径 ' . $name);
+            return '升级失败：压缩包包含不安全路径，已拒绝';
+        }
+    }
+    if (!is_dir($tmpDir) && !@mkdir($tmpDir, 0775, true)) {
+        $zip->close();
+        upgrade_log('失败：无法创建临时目录 data/，多半是 data/ 权限不足');
+        return '升级失败：无法在 data/ 下创建临时目录，请检查 data/ 目录权限（需可写）';
+    }
+    if (!$zip->extractTo($tmpDir)) {
+        $zip->close();
+        rrmdir($tmpDir);
+        upgrade_log('失败：解压失败');
+        return '升级失败：解压失败，请检查 data/ 目录权限和磁盘空间';
+    }
+    $zip->close();
+    upgrade_log('解压完成');
+
+    // 定位源码根目录：根目录有 index.php，或只有一个子文件夹且其中有 index.php
+    $src = null;
+    if (file_exists($tmpDir . '/index.php')) {
+        $src = $tmpDir;
+    } else {
+        $scan = scandir($tmpDir);
+        $entries = $scan ? array_values(array_diff($scan, ['.', '..'])) : [];
+        if (count($entries) === 1 && is_dir($tmpDir . '/' . $entries[0])
+            && file_exists($tmpDir . '/' . $entries[0] . '/index.php')) {
+            $src = $tmpDir . '/' . $entries[0];
+        }
+    }
+    if ($src === null) {
+        rrmdir($tmpDir);
+        upgrade_log('失败：压缩包里没找到 index.php');
+        return '升级失败：压缩包里没找到 index.php，请确认是本程序的源码包';
+    }
+
+    // 备份将被覆盖的旧文件
+    $backupDir = $root . '/data/backups';
+    if (!is_dir($backupDir)) @mkdir($backupDir, 0775, true);
+    $backupFile = $backupDir . '/before-upgrade-' . date('Ymd-His') . '.zip';
+    $files = collect_files($src, $src);
+    $bz = new ZipArchive();
+    if ($bz->open($backupFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+        foreach ($files as $rel) {
+            if (is_upgrade_skip($rel)) continue;
+            $old = $root . '/' . $rel;
+            if (is_file($old)) $bz->addFile($old, $rel);
+        }
+        $bz->close();
+        upgrade_log('旧文件已备份到 data/backups/' . basename($backupFile));
+    } else {
+        upgrade_log('警告：备份文件创建失败，继续升级');
+    }
+
+    // 覆盖更新（跳过 data/ 与 config.php）；index.php 最后覆盖，
+    // 每个文件先写临时文件再 rename，避免中途断开留下半截文件
+    $ordered = [];
+    foreach ($files as $rel) {
+        if (!is_upgrade_skip($rel) && $rel !== 'index.php') $ordered[] = $rel;
+    }
+    if (in_array('index.php', $files, true)) $ordered[] = 'index.php';
+    $updated = 0;
+    $failed = [];
+    foreach ($ordered as $rel) {
+        $dest = $root . '/' . $rel;
+        $dir = dirname($dest);
+        if (!is_dir($dir)) @mkdir($dir, 0775, true);
+        $tmpFile = $dest . '.upgrade-tmp';
+        if (@copy($src . '/' . $rel, $tmpFile) && @rename($tmpFile, $dest)) {
+            $updated++;
+        } else {
+            @unlink($tmpFile);
+            $failed[] = $rel;
+        }
+    }
+    rrmdir($tmpDir);
+    if (function_exists('opcache_reset')) @opcache_reset();
+
+    $versionFile = $root . '/version.txt';
+    $newVersion = file_exists($versionFile)
+        ? ltrim(trim(file_get_contents($versionFile)), 'vV') : '?';
+    upgrade_log('升级完成：更新 ' . $updated . ' 个文件，版本 v' . $newVersion
+        . ($failed ? '，失败：' . implode('、', $failed) : ''));
+    $msg = "升级成功：已更新 {$updated} 个文件，当前版本 v{$newVersion}。"
+         . '旧文件备份在 data/backups/' . basename($backupFile) . '，请刷新页面查看。';
+    if ($failed) {
+        $msg .= '注意：以下文件覆盖失败（多半是权限问题）：' . implode('、', $failed);
+    }
+    return $msg;
+}
+
+function is_upgrade_skip(string $rel): bool
+{
+    $rel = str_replace('\\', '/', $rel);
+    return $rel === 'config.php' || strpos($rel, 'data/') === 0;
+}
+
+function collect_files(string $dir, string $base): array
+{
+    $out = [];
+    $scan = scandir($dir);
+    if ($scan === false) return $out;
+    foreach ($scan as $entry) {
+        if ($entry === '.' || $entry === '..') continue;
+        $path = $dir . '/' . $entry;
+        if (is_dir($path)) {
+            $out = array_merge($out, collect_files($path, $base));
+        } else {
+            $out[] = ltrim(str_replace($base, '', $path), '/');
+        }
+    }
+    return $out;
+}
+
+function rrmdir(string $dir): void
+{
+    if (!is_dir($dir)) return;
+    foreach (scandir($dir) as $entry) {
+        if ($entry === '.' || $entry === '..') continue;
+        $path = $dir . '/' . $entry;
+        is_dir($path) ? rrmdir($path) : unlink($path);
+    }
+    rmdir($dir);
+}
+
+
+/* ---------------- 远程在线升级：拉清单 → 比版本 → 下载 zip → 校验 → 升级 ---------------- */
+function handle_upgrade_remote(PDO $pdo): string
+{
+    $manifestUrl = trim($_POST['manifest_url'] ?? '');
+    if ($manifestUrl === '') {
+        $manifestUrl = get_settings($pdo)['update_manifest_url'] ?? '';
+    }
+    if (!preg_match('#^https?://#i', $manifestUrl)) {
+        return '远程升级失败：请先填写更新清单地址（version.json 的完整网址）';
+    }
+    set_setting($pdo, 'update_manifest_url', $manifestUrl);
+
+    $json = http_get($manifestUrl);
+    if ($json === null) return '远程升级失败：更新清单拉取不到，请检查地址是否可访问';
+    $m = json_decode($json, true);
+    if (!is_array($m) || empty($m['version']) || empty($m['url'])) {
+        return '远程升级失败：清单格式不对，需要包含 version 和 url';
+    }
+    $versionFile = __DIR__ . '/version.txt';
+    $current = file_exists($versionFile) ? ltrim(trim(file_get_contents($versionFile)), 'vV') : '0';
+    $latest = ltrim(trim($m['version']), 'vV');
+    if (version_compare($latest, $current, '<=')) {
+        return "已是最新版本 v{$current}（远程清单版本 v{$latest}），无需升级";
+    }
+    if (!preg_match('#^https?://#i', $m['url'])) {
+        return '远程升级失败：清单里的下载地址不合法';
+    }
+    // 下载 zip 到 data/
+    $zipData = http_get($m['url']);
+    if ($zipData === null || strlen($zipData) < 1000) {
+        return '远程升级失败：新版压缩包下载失败';
+    }
+    if (!empty($m['sha256']) && !hash_equals(strtolower($m['sha256']), hash('sha256', $zipData))) {
+        return '远程升级失败：压缩包校验和不匹配，已放弃升级（文件可能损坏或被篡改）';
+    }
+    $tmpZip = __DIR__ . '/data/remote-upgrade-' . $latest . '.zip';
+    if (file_put_contents($tmpZip, $zipData) === false) {
+        return '远程升级失败：无法写入 data/ 目录，请检查权限';
+    }
+    $msg = handle_upgrade_from_zip($tmpZip, '远程下载 v' . $latest);
+    @unlink($tmpZip);
+    if (!empty($m['notes'])) $msg .= ' 更新说明：' . $m['notes'];
+    return $msg;
+}

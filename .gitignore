@@ -1,0 +1,4 @@
+data/nav.db
+data/backups/
+data/upgrade_tmp_*/
+data/*.log

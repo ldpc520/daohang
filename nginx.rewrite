@@ -1,0 +1,3 @@
+# Nginx 用户把下面这段加到站点 server 块里，禁止访问数据库目录：
+# location ^~ /data/ { deny all; }
+# Apache 用户无需处理，data/.htaccess 已生效。
