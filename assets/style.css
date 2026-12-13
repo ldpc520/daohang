@@ -472,3 +472,8 @@ html.dark button,html.dark .btn-link{background:transparent}
 .admin-main button.danger{color:#e53935 !important;border-color:#e53935 !important}
 .admin-main button.danger:hover{background:#fdecea !important}
 .table .ops button.danger{border:none !important;background:none !important}
+
+/* 操作列保持表格单元格, 内层 flex */
+.table .ops{display:table-cell}
+.ops-inner{display:inline-flex;align-items:center;gap:14px}
+.ops-inner form{margin:0;display:inline-flex}

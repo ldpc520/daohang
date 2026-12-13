@@ -314,7 +314,7 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213x">
+<link rel="stylesheet" href="assets/style.css?v=20261213y">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -445,7 +445,7 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213x">
+<link rel="stylesheet" href="assets/style.css?v=20261213y">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body class="login-body">
@@ -840,7 +840,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213x">
+<link rel="stylesheet" href="assets/style.css?v=20261213y">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -1026,14 +1026,14 @@ function handle_admin(PDO $pdo, array $cfg): void
         <td><?= e($l['category_name']) ?></td>
         <td class="url-cell"><?= e($l['url']) ?></td>
         <td><?= (int)$l['clicks'] ?></td>
-        <td class="ops">
+        <td class="ops"><span class="ops-inner">
           <a href="index.php?c=admin&edit=<?= $l['id'] ?>">编辑</a>
           <form method="post" onsubmit="return confirm('删除这个站点？')">
             <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
             <input type="hidden" name="action" value="delete_link">
             <input type="hidden" name="id" value="<?= $l['id'] ?>">
             <button class="danger" type="submit">删除</button>
-          </form>
+          </form></span>
         </td>
       </tr>
       <?php endforeach; ?>
