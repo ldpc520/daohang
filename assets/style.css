@@ -477,3 +477,12 @@ html.dark button,html.dark .btn-link{background:transparent}
 .table .ops{display:table-cell}
 .ops-inner{display:inline-flex;align-items:center;gap:14px}
 .ops-inner form{margin:0;display:inline-flex}
+
+/* 表格编辑/删除描边按钮 */
+.ops-inner a,.ops-inner button.danger{
+  display:inline-flex;align-items:center;height:30px;padding:0 12px;
+  border:1.5px solid var(--green) !important;border-radius:9px;
+  background:#fff !important;color:var(--green) !important;font-size:13px;line-height:1}
+.ops-inner a:hover{background:color-mix(in srgb,var(--green) 8%,#fff) !important}
+.ops-inner button.danger{border-color:#e53935 !important;color:#e53935 !important}
+.ops-inner button.danger:hover{background:#fdecea !important}
