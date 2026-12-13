@@ -1093,6 +1093,7 @@ function handle_admin(PDO $pdo, array $cfg): void
     </form>
     <p class="hint">压缩包结构：根目录直接包含 index.php，或只包含一个源码文件夹均可。</p>
     <h3>远程在线升级</h3>
+    <p class="hint">源码仓库：<a href="https://gitee.com/ldtv/daohang" target="_blank" rel="noopener">gitee.com/ldtv/daohang</a></p>
     <?php if ($updateInfo): ?>
     <p class="notice update-notice">发现新版本 v<?= e($updateInfo['version']) ?>（当前 v<?= e($appVersion) ?>）<?= $updateInfo['notes'] ? '：' . e($updateInfo['notes']) : '' ?>，点下方按钮即可升级。</p>
     <?php else: ?>
