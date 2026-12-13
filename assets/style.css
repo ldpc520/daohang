@@ -447,3 +447,13 @@ html.dark button,html.dark .btn-link{background:transparent}
 .cat-list .inline-form{gap:10px}
 .admin-main .icon-choice{height:38px;min-height:38px;width:44px;padding:0}
 .icon-choice .side-ico{width:19px;height:19px}
+
+/* 后台控件高度 30px */
+.admin-main input:not([type=checkbox]):not([type=radio]):not([type=file]),
+.admin-main select,.admin-main button,.admin-main .btn-link,
+.admin-main .file-picker,.batch-bar select{
+  height:30px;min-height:30px;line-height:28px}
+.admin-main .file-btn{height:22px}
+.cat-icon-preview{width:30px;height:30px;flex-basis:30px}
+.cat-icon-preview .side-ico{width:17px;height:17px}
+.icon-dropdown summary{height:30px}

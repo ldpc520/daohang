@@ -1,6 +1,6 @@
 {
-  "version": "1.4.3",
+  "version": "1.4.4",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "升级包多源下载: 加速镜像/GitHub/Gitee 依次兜底"
+  "notes": "后台控件高度改 30px"
 }
