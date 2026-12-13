@@ -391,3 +391,12 @@ a{color:var(--green)}
   border-radius:9px;padding:1px 7px;margin-left:auto}
 .update-notice{background:color-mix(in srgb,var(--green) 12%,#fff)}
 .update-notice a{font-weight:600;margin-left:8px}
+
+/* 后台按钮统一描边样式 */
+button,.btn-link{background:#fff;color:var(--green);border:1.5px solid var(--green);
+  border-radius:10px;box-shadow:none}
+button:hover,.btn-link:hover{background:color-mix(in srgb,var(--green) 8%,#fff);
+  color:var(--green);filter:none}
+button.danger{background:#fff;color:#e53935;border-color:#e53935}
+button.danger:hover{background:#fdecea;color:#e53935}
+.file-picker-btn{background:#fff;color:var(--green);border:1.5px solid var(--green)}
