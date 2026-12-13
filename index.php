@@ -1096,7 +1096,7 @@ function handle_admin(PDO $pdo, array $cfg): void
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
       <input type="hidden" name="action" value="upgrade_remote">
       <input name="manifest_url" style="flex:1;min-width:280px"
-             value="<?= e(get_settings($pdo)['update_manifest_url'] ?? '') ?>"
+             value="<?= e(get_settings($pdo)['update_manifest_url'] ?? 'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json') ?>"
              placeholder="如 https://你的域名/nav/version.json">
       <button type="submit">检查并升级</button>
     </form>
@@ -1369,7 +1369,7 @@ function handle_upgrade_remote(PDO $pdo): string
 {
     $manifestUrl = trim($_POST['manifest_url'] ?? '');
     if ($manifestUrl === '') {
-        $manifestUrl = get_settings($pdo)['update_manifest_url'] ?? '';
+        $manifestUrl = get_settings($pdo)['update_manifest_url'] ?? 'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json';
     }
     if (!preg_match('#^https?://#i', $manifestUrl)) {
         return '远程升级失败：请先填写更新清单地址（version.json 的完整网址）';
