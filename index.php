@@ -1588,10 +1588,17 @@ function handle_upgrade_remote(PDO $pdo): string
         return '远程升级失败：清单里的下载地址不合法';
     }
     // 下载 zip 到 data/
-    $zipData = http_get($m['url']);
-    if ($zipData === null || substr($zipData, 0, 2) !== 'PK') {
-        // 主地址下载到的不是 zip 时，换 GitHub 兜底
-        $zipData = http_get('https://github.com/ldpc520/daohang/archive/refs/heads/main.zip');
+    // 多源依次尝试: 清单地址 → GitHub 加速镜像 → GitHub 直连 → Gitee
+    $zipData = null;
+    foreach (array_unique([
+        $m['url'],
+        'https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
+        'https://ghfast.top/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
+        'https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
+        'https://gitee.com/ldtv/daohang/repository/archive/main.zip',
+    ]) as $src) {
+        $zipData = http_get($src);
+        if ($zipData !== null && substr($zipData, 0, 2) === 'PK') break;
     }
     if ($zipData === null || substr($zipData, 0, 2) !== 'PK' || strlen($zipData) < 1000) {
         return '远程升级失败：新版压缩包下载失败';
