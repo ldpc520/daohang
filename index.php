@@ -1088,16 +1088,11 @@ function handle_admin(PDO $pdo, array $cfg): void
     </form>
     <p class="hint">压缩包结构：根目录直接包含 index.php，或只包含一个源码文件夹均可。</p>
     <h3>远程在线升级</h3>
-    <p class="hint">填入更新清单地址（version.json），点检查后程序会自动下载新版 zip 并升级，
-      无需手动上传。清单格式：<code>{"version":"1.3.1","url":"https://…/导航源码.zip","sha256":"…","notes":"更新说明"}</code>，
-      sha256 可留空（填了会校验完整性）。</p>
+    <p class="hint">从 GitHub 仓库检查新版本，有新版会自动下载并升级，无需手动上传，旧文件会自动备份。</p>
     <form method="post" class="inline-form"
           onsubmit="return confirm('检查远程更新并在有新版时自动升级？旧文件会自动备份。')">
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
       <input type="hidden" name="action" value="upgrade_remote">
-      <input name="manifest_url" style="flex:1;min-width:280px"
-             value="<?= e(get_settings($pdo)['update_manifest_url'] ?? 'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json') ?>"
-             placeholder="如 https://你的域名/nav/version.json">
       <button type="submit">检查并升级</button>
     </form>
     <h3>方式二：从服务器本地文件升级（浏览器上传被防火墙拦截时用）</h3>
@@ -1367,14 +1362,7 @@ function rrmdir(string $dir): void
 /* ---------------- 远程在线升级：拉清单 → 比版本 → 下载 zip → 校验 → 升级 ---------------- */
 function handle_upgrade_remote(PDO $pdo): string
 {
-    $manifestUrl = trim($_POST['manifest_url'] ?? '');
-    if ($manifestUrl === '') {
-        $manifestUrl = get_settings($pdo)['update_manifest_url'] ?? 'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json';
-    }
-    if (!preg_match('#^https?://#i', $manifestUrl)) {
-        return '远程升级失败：请先填写更新清单地址（version.json 的完整网址）';
-    }
-    set_setting($pdo, 'update_manifest_url', $manifestUrl);
+    $manifestUrl = 'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json';
 
     $json = http_get($manifestUrl);
     if ($json === null) return '远程升级失败：更新清单拉取不到，请检查地址是否可访问';
