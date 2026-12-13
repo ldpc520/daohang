@@ -1,6 +1,6 @@
 {
-  "version": "1.4.7",
+  "version": "1.4.8",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "表格编辑/删除改描边按钮样式"
+  "notes": "删除按钮描边样式修复"
 }

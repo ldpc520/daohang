@@ -486,3 +486,10 @@ html.dark button,html.dark .btn-link{background:transparent}
 .ops-inner a:hover{background:color-mix(in srgb,var(--green) 8%,#fff) !important}
 .ops-inner button.danger{border-color:#e53935 !important;color:#e53935 !important}
 .ops-inner button.danger:hover{background:#fdecea !important}
+
+/* 删除按钮描边(提高优先级) */
+.table td.ops .ops-inner form button.danger{
+  display:inline-flex;align-items:center;height:30px;padding:0 12px;
+  border:1.5px solid #e53935 !important;border-radius:9px;
+  background:#fff !important;color:#e53935 !important;font-size:13px;line-height:1}
+.table td.ops .ops-inner form button.danger:hover{background:#fdecea !important}
