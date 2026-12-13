@@ -314,14 +314,14 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z7">
+<link rel="stylesheet" href="assets/style.css?v=20261213z8">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body>
 <aside class="sidebar">
   <div class="logo"><?= logo_html($cfg) ?><span class="logo-text"><?= e($cfg['site_name']) ?><small>WEB NAVIGATION</small></span></div>
   <nav class="cat-nav">
-    <a href="#all" class="active" data-cat="all"><span class="cat-ico"><?= svg_icon('grid') ?></span><span class="cat-name">全部站点</span><em><?= $total ?></em></a>
+    <a href="#all" data-cat="all"><span class="cat-ico"><?= svg_icon('grid') ?></span><span class="cat-name">全部站点</span><em><?= $total ?></em></a>
     <?php foreach ($cats as $cat): ?>
     <a href="#cat-<?= $cat['id'] ?>" data-cat="<?= $cat['id'] ?>">
       <span class="cat-ico"><?= category_icon($cat) ?></span>
@@ -445,7 +445,7 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z7">
+<link rel="stylesheet" href="assets/style.css?v=20261213z8">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body class="login-body">
@@ -842,7 +842,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z7">
+<link rel="stylesheet" href="assets/style.css?v=20261213z8">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body>

@@ -517,3 +517,6 @@ html.dark #dark-toggle{background:#1e242c}
   border:1.5px solid var(--green);border-radius:9px}
 .sidebar .cat-nav a.active em{color:var(--green)}
 .sidebar .cat-nav a{border:1.5px solid transparent}
+
+/* 深色按钮缩小 */
+#dark-toggle{width:34px;height:34px;font-size:15px;top:14px;right:18px}

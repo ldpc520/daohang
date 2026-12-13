@@ -1,6 +1,6 @@
 {
-  "version": "1.4.13",
+  "version": "1.4.14",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "侧栏选中描边样式，新增侧栏字体大小设置"
+  "notes": "首页默认不选中分类，深色按钮缩小"
 }
