@@ -1,6 +1,6 @@
 {
-  "version": "1.4.11",
+  "version": "1.4.12",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "基本设置对齐，拖拽手柄修复拖动"
+  "notes": "站点表加拖拽手柄与勾选列"
 }

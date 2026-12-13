@@ -314,7 +314,7 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z5">
+<link rel="stylesheet" href="assets/style.css?v=20261213z6">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -445,7 +445,7 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z5">
+<link rel="stylesheet" href="assets/style.css?v=20261213z6">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body class="login-body">
@@ -840,7 +840,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z5">
+<link rel="stylesheet" href="assets/style.css?v=20261213z6">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
 <body>
@@ -1014,13 +1014,15 @@ function handle_admin(PDO $pdo, array $cfg): void
                 onclick="return confirm('删除勾选的站点？')">批量删除</button>
         <button type="button" id="check-all-alive">一键测活</button>
         <button type="button" id="cache-all-icons">图标缓存到本地</button>
-        <span class="hint">行可拖拽排序</span>
+        <span class="hint">按住行首 ☰ 拖拽排序</span>
       </div>
     </form>
     <table class="table" id="links-table">
-      <tr><th>图标</th><th>名称</th><th>分类</th><th>网址</th><th>点击</th><th>操作</th></tr>
+      <tr><th></th><th></th><th>图标</th><th>名称</th><th>分类</th><th>网址</th><th>点击</th><th>操作</th></tr>
       <?php foreach ($links as $l): ?>
-      <tr>
+      <tr data-id="<?= $l['id'] ?>">
+        <td><span class="drag-handle" title="按住拖拽排序">☰</span></td>
+        <td><input type="checkbox" class="row-check" form="batch-form" name="ids[]" value="<?= $l['id'] ?>"></td>
         <td><?= icon_html($l) ?></td>
         <td><?= e($l['name']) ?><?= $l['is_private'] ? ' <span class="tag tag-private">私有</span>' : '' ?></td>
         <td><?= e($l['category_name']) ?></td>
