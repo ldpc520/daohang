@@ -457,3 +457,18 @@ html.dark button,html.dark .btn-link{background:transparent}
 .cat-icon-preview{width:30px;height:30px;flex-basis:30px}
 .cat-icon-preview .side-ico{width:17px;height:17px}
 .icon-dropdown summary{height:30px}
+
+/* 表格操作列对齐 + 后台按钮全描边 */
+.table td{vertical-align:middle}
+.table .ops{display:flex;align-items:center;gap:14px}
+.table .ops form{margin:0;display:inline-flex}
+.table .ops button{height:auto;min-height:0;border:none;background:none;padding:0;
+  color:#e53935;font-size:13px;line-height:1.4}
+.admin-main button,.admin-main .btn-link,.filter-bar button{
+  background:#fff !important;color:var(--green) !important;
+  border:1.5px solid var(--green) !important}
+.admin-main button:hover,.admin-main .btn-link:hover{
+  background:color-mix(in srgb,var(--green) 8%,#fff) !important}
+.admin-main button.danger{color:#e53935 !important;border-color:#e53935 !important}
+.admin-main button.danger:hover{background:#fdecea !important}
+.table .ops button.danger{border:none !important;background:none !important}

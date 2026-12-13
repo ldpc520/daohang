@@ -1,6 +1,6 @@
 {
-  "version": "1.4.4",
+  "version": "1.4.5",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "后台控件高度改 30px"
+  "notes": "表格行线对齐，后台按钮全描边样式"
 }
