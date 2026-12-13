@@ -253,6 +253,7 @@ function render_home(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
+<?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=20261213s">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
@@ -360,6 +361,7 @@ function render_login(array $cfg, string $error): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
+<?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=20261213s">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
@@ -738,6 +740,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
+<?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=20261213s">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>}</style>
 </head>
