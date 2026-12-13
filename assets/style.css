@@ -374,3 +374,14 @@ a{color:var(--green)}
 .inline-form .icon-dropdown{margin:0}
 .inline-form .icon-dropdown .icon-grid{position:absolute;z-index:50;left:0;top:44px;
   box-shadow:0 12px 32px rgba(31,45,61,.16);background:#fff;width:520px;max-width:90vw}
+
+/* 全站字体收一号，更协调 */
+.cat-nav a{font-size:14px;padding-top:10px;padding-bottom:10px}
+.sidebar .logo{font-size:17px}
+.logo-text{font-size:17px}
+.cat-section h2{font-size:16px}
+.card-name{font-size:14px}
+.card-desc{font-size:12px}
+#search-input{font-size:14px}
+.search-btn{font-size:14px}
+.panel h2{font-size:16px}
