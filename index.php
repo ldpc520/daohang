@@ -1364,7 +1364,7 @@ function handle_upgrade_remote(PDO $pdo): string
 {
     $manifestUrl = 'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json';
 
-    $json = http_get($manifestUrl);
+    $json = http_get($manifestUrl . '?t=' . time()); // 破 GitHub CDN 缓存
     if ($json === null) return '远程升级失败：更新清单拉取不到，请检查地址是否可访问';
     $m = json_decode($json, true);
     if (!is_array($m) || empty($m['version']) || empty($m['url'])) {
@@ -1380,7 +1380,7 @@ function handle_upgrade_remote(PDO $pdo): string
         return '远程升级失败：清单里的下载地址不合法';
     }
     // 下载 zip 到 data/
-    $zipData = http_get($m['url']);
+    $zipData = http_get($m['url'] . '?t=' . time());
     if ($zipData === null || strlen($zipData) < 1000) {
         return '远程升级失败：新版压缩包下载失败';
     }

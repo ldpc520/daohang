@@ -1,6 +1,6 @@
 {
-  "version": "1.3.2",
+  "version": "1.3.3",
   "url": "https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "远程在线升级（GitHub）、单色线性图标下拉选择、概览对齐"
+  "notes": "全站字体收一号，远程升级破缓存"
 }
