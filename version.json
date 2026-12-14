@@ -1,6 +1,6 @@
 {
-  "version": "1.4.16",
+  "version": "1.4.17",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "基本设置新增卡片显示网址开关:不勾选隐藏网址行且图标缩小"
+  "notes": "修复CSS/JS缓存版本号写死导致样式更新不生效,改为按文件修改时间自动刷新"
 }

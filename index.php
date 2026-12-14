@@ -314,7 +314,7 @@ function render_home(PDO $pdo, array $cfg): void
 <title><?= e($cfg['site_name']) ?></title>
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z8">
+<link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body<?= ($cfg['show_host'] ?? '1') === '0' ? ' class="no-host"' : '' ?>>
@@ -401,7 +401,7 @@ function render_home(PDO $pdo, array $cfg): void
   <p class="empty-tip" id="empty-tip" hidden>没有找到匹配的站点，换个关键词试试。</p>
   <footer><?= e($cfg['site_name']) ?> · 共 <?= $total ?> 个站点 · PHP + SQLite 3</footer>
 </main>
-<script src="assets/app.js?v=20261213d"></script>
+<script src="assets/app.js?v=<?= @filemtime(__DIR__ . '/assets/app.js') ?: '1' ?>"></script>
 <?php if (is_admin() && empty(get_settings($pdo)['bulk_refresh_done'])): ?>
 <div id="bulk-tip" style="position:fixed;right:18px;bottom:18px;z-index:99;background:#1f2d3d;color:#fff;
   padding:12px 18px;border-radius:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)">
@@ -445,7 +445,7 @@ function render_login(array $cfg, string $error): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z8">
+<link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body class="login-body">
@@ -843,7 +843,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
-<link rel="stylesheet" href="assets/style.css?v=20261213z8">
+<link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
 <body>
