@@ -1,6 +1,6 @@
 {
-  "version": "1.4.14",
+  "version": "1.4.15",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "首页默认不选中分类，深色按钮缩小"
+  "notes": "卡片高度降低:内边距16→12px,图标64→52px,整体更协调"
 }
