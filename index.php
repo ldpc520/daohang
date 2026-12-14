@@ -940,7 +940,7 @@ function handle_admin(PDO $pdo, array $cfg): void
       </label>
       <div class="form-actions">
         <button type="submit"><?= $edit ? '保存修改' : '添加站点' ?></button>
-        <?php if ($edit): ?><a href="index.php?c=admin&tab=links">取消编辑</a><?php endif; ?>
+        <?php if ($edit): ?><a class="btn-link cancel-edit" href="index.php?c=admin&tab=links">取消编辑</a><?php endif; ?>
       </div>
     </form>
   </section>

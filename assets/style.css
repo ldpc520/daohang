@@ -528,3 +528,8 @@ body.no-host .site-icon img{width:26px;height:26px}
 body.no-host .card{padding:10px 14px}
 @media(max-width:760px){body.no-host .site-icon{flex-basis:38px;width:38px;height:38px}
   body.no-host .site-icon img{width:23px;height:23px}}
+
+/* v1.4.18: 取消编辑与保存修改同款描边按钮,同字号同高 */
+.form-actions{display:flex;align-items:center;gap:10px}
+.form-actions .cancel-edit{display:inline-flex;align-items:center;height:30px;padding:0 16px;
+  font-size:14px;font-weight:600;border-radius:9px;box-sizing:border-box}
