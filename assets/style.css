@@ -520,3 +520,11 @@ html.dark #dark-toggle{background:#1e242c}
 
 /* 深色按钮缩小 */
 #dark-toggle{width:34px;height:34px;font-size:15px;top:14px;right:18px}
+
+/* v1.4.16: 不显示网址时隐藏网址行,图标同步缩小 */
+body.no-host .card-host{display:none}
+body.no-host .site-icon{flex-basis:42px;width:42px;height:42px;border-radius:10px;font-size:19px}
+body.no-host .site-icon img{width:26px;height:26px}
+body.no-host .card{padding:10px 14px}
+@media(max-width:760px){body.no-host .site-icon{flex-basis:38px;width:38px;height:38px}
+  body.no-host .site-icon img{width:23px;height:23px}}

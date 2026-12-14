@@ -1,6 +1,6 @@
 {
-  "version": "1.4.15",
+  "version": "1.4.16",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "卡片高度降低:内边距16→12px,图标64→52px,整体更协调"
+  "notes": "基本设置新增卡片显示网址开关:不勾选隐藏网址行且图标缩小"
 }

@@ -317,7 +317,7 @@ function render_home(PDO $pdo, array $cfg): void
 <link rel="stylesheet" href="assets/style.css?v=20261213z8">
 <style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
 </head>
-<body>
+<body<?= ($cfg['show_host'] ?? '1') === '0' ? ' class="no-host"' : '' ?>>
 <aside class="sidebar">
   <div class="logo"><?= logo_html($cfg) ?><span class="logo-text"><?= e($cfg['site_name']) ?><small>WEB NAVIGATION</small></span></div>
   <nav class="cat-nav">
@@ -668,6 +668,7 @@ function handle_admin(PDO $pdo, array $cfg): void
             set_setting($pdo, 'cards_per_row', (string)max(0, min(8, $cols)));
             $sfont = (int)($_POST['sidebar_font'] ?? 14);
             set_setting($pdo, 'sidebar_font', (string)max(12, min(18, $sfont)));
+            set_setting($pdo, 'show_host', isset($_POST['show_host']) ? '1' : '0');
             $msg = '基本设置已保存，刷新前台即可看到效果';
             $tab = 'basic';
             foreach (get_settings($pdo) as $k => $v) {
@@ -1167,6 +1168,12 @@ function handle_admin(PDO $pdo, array $cfg): void
           <option value="<?= $i ?>" <?= $sf === $i ? 'selected' : '' ?>><?= $i ?>px<?= $i === 14 ? '（默认）' : '' ?></option>
           <?php endfor; ?>
         </select>
+      </label>
+      <label>卡片显示网址
+        <span style="display:flex;align-items:center;gap:8px;height:30px">
+          <input type="checkbox" name="show_host" value="1" style="width:auto;height:auto"
+            <?= ($cfg['show_host'] ?? '1') !== '0' ? 'checked' : '' ?>> 勾选后卡片显示网址一行，不勾选则隐藏且图标缩小
+        </span>
       </label>
       <div class="form-actions span2">
         <button type="submit">保存设置</button>
