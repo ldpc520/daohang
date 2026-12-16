@@ -9,6 +9,7 @@ header('Cache-Control: no-store, no-cache, must-revalidate');
 header('Pragma: no-cache');
 require __DIR__ . '/core/db.php';
 require __DIR__ . '/core/functions.php';
+require __DIR__ . '/core/backup.php';
 
 $pdo = db();
 $cfg = config();
@@ -18,6 +19,25 @@ foreach (get_settings($pdo) as $k => $v) {
 $cfg['theme_color'] = preg_match('/^#[0-9a-fA-F]{6}$/', $cfg['theme_color'] ?? '')
     ? $cfg['theme_color'] : '#20a53a';
 $c = $_GET['c'] ?? 'home';
+
+/* ---------------- 定时备份触发（宝塔计划任务访问，密钥校验） ---------------- */
+if ($c === 'backup_cron') {
+    header('Content-Type: text/plain; charset=utf-8');
+    $bk = bk_settings($pdo);
+    $token = (string)($_GET['token'] ?? '');
+    if (($bk['bk_token'] ?? '') === '' || !hash_equals($bk['bk_token'], $token)) {
+        http_response_code(403);
+        exit('forbidden');
+    }
+    if (($bk['bk_enabled'] ?? '0') !== '1') exit('backup disabled');
+    list($ok, $msg) = bk_run($pdo, $cfg, 'cron', $bk);
+    echo ($ok ? 'ok: ' : 'fail: ') . $msg;
+    exit;
+}
+// 伪定时：前台/后台 GET 访问时，响应后检查是否到期
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && in_array($c, ['home', 'admin'], true)) {
+    bk_maybe_run($pdo, $cfg);
+}
 
 /* ---------------- API（JSON） ---------------- */
 if ($c === 'api') {
@@ -697,6 +717,31 @@ function handle_admin(PDO $pdo, array $cfg): void
             } else {
                 $msg = '请先勾选站点';
             }
+        } elseif (in_array($act, ['save_backup', 'backup_test', 'backup_now', 'backup_reset_token'], true)) {
+            $tab = 'backup';
+            if ($act === 'backup_reset_token') {
+                set_setting($pdo, 'bk_token', bin2hex(random_bytes(16)));
+                $msg = '触发密钥已重置，旧触发地址立即失效，请更新宝塔计划任务里的地址';
+            } else {
+                $bk = bk_apply_form($pdo, $act !== 'backup_test');
+                if ($act === 'backup_test') {
+                    list($ok, $msg) = bk_test_target($bk);
+                    $msg = ($ok ? '测试成功：' : '测试失败：') . $msg;
+                } elseif ($act === 'backup_now') {
+                    list($ok, $msg) = bk_run($pdo, $cfg, 'manual', $bk);
+                    $msg = ($ok ? '备份成功：' : '备份失败：') . $msg;
+                } else {
+                    $missing = bk_required($bk);
+                    if ($bk['bk_enabled'] === '1' && $missing) {
+                        set_setting($pdo, 'bk_enabled', '0');
+                        $msg = '设置已保存，但' . bk_target_label($bk['bk_target'])
+                             . '配置不完整（缺：' . implode('、', $missing) . '），定时备份未启用';
+                    } else {
+                        $msg = '定时备份设置已保存' . ($bk['bk_enabled'] === '1'
+                            ? '，已启用（' . bk_target_label($bk['bk_target']) . '）' : '（未启用）');
+                    }
+                }
+            }
         } elseif ($act === 'import_bookmarks') {
             $msg = import_bookmarks($pdo);
         } elseif ($act === 'upgrade_remote') {
@@ -1213,6 +1258,8 @@ function handle_admin(PDO $pdo, array $cfg): void
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
       <input type="hidden" name="action" value="restore_db">
       <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="db_file" accept=".db" required hidden><span class="file-name">未选择任何文件</span></label>
+      <button type="submit">恢复数据库</button>
+    </form>
     <h3>导入浏览器书签</h3>
     <p class="hint">在浏览器里导出书签为 HTML 文件后上传，文件夹自动变成分类，同名分类合并、重复网址跳过。</p>
     <form method="post" enctype="multipart/form-data" class="inline-form">
@@ -1221,6 +1268,174 @@ function handle_admin(PDO $pdo, array $cfg): void
       <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="bookmarks" accept=".html,.htm" required hidden><span class="file-name">未选择任何文件</span></label>
       <button type="submit">导入书签</button>
     </form>
+  </section>
+  <section class="panel" id="bk-panel">
+    <h2>定时在线备份</h2>
+    <?php
+      $bk = bk_settings($pdo);
+      if (($bk['bk_token'] ?? '') === '') {
+          $bk['bk_token'] = bin2hex(random_bytes(16));
+          set_setting($pdo, 'bk_token', $bk['bk_token']);
+      }
+      $bkNext = bk_next_time($bk);
+      $bkSecret = function ($key, $label, $placeholder = '') use ($bk) {
+          $set = trim((string)$bk[$key]) !== '';
+          echo '<label>' . e($label)
+             . '<input name="' . $key . '" type="password" value="" readonly'
+             . ' onfocus="this.removeAttribute(\'readonly\')" autocomplete="new-password"'
+             . ' data-lpignore="true" data-1p-ignore placeholder="'
+             . ($set ? '已设置（留空不修改）' : e($placeholder)) . '"></label>';
+      };
+      $bkText = function ($key, $label, $placeholder = '') use ($bk) {
+          echo '<label>' . e($label) . '<input name="' . $key . '" value="'
+             . e($bk[$key]) . '" placeholder="' . e($placeholder) . '" autocomplete="off"></label>';
+      };
+    ?>
+    <div class="bk-status">
+      <span>状态：<strong><?= $bk['bk_enabled'] === '1' ? '已启用' : '未启用' ?></strong>
+        （<?= e(bk_target_label($bk['bk_target'])) ?>）</span>
+      <span>上次备份：<?= (int)$bk['bk_last_attempt'] ? date('Y-m-d H:i:s', (int)$bk['bk_last_attempt']) : '从未' ?>
+        <?php if ($bk['bk_last_status'] === 'ok'): ?><em class="bk-ok">成功</em>
+        <?php elseif ($bk['bk_last_status'] === 'fail'): ?><em class="bk-fail">失败</em><?php endif; ?></span>
+      <span>下次预计：<?= $bkNext ? date('Y-m-d H:i:s', $bkNext) : '—' ?></span>
+    </div>
+    <?php if ($bk['bk_last_msg'] !== ''): ?>
+    <p class="hint <?= $bk['bk_last_status'] === 'fail' ? 'warn' : 'ok' ?>"><?= e($bk['bk_last_msg']) ?></p>
+    <?php endif; ?>
+    <form method="post" class="form-grid" id="bk-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <label>启用定时备份
+        <span class="bk-check"><input type="checkbox" name="bk_enabled" value="1"
+          <?= $bk['bk_enabled'] === '1' ? 'checked' : '' ?>> 到期自动备份（有人访问前台/后台时触发）</span>
+      </label>
+      <label>备份间隔
+        <select name="bk_interval_days">
+          <?php foreach ([1 => '每天', 3 => '每 3 天', 7 => '每周', 30 => '每月'] as $d => $label): ?>
+          <option value="<?= $d ?>" <?= (int)$bk['bk_interval_days'] === $d ? 'selected' : '' ?>><?= $label ?></option>
+          <?php endforeach; ?>
+        </select>
+      </label>
+      <label>保留份数（超出自动清理旧备份）
+        <input name="bk_keep" type="number" min="1" max="100" value="<?= e($bk['bk_keep']) ?>">
+      </label>
+      <label>备份内容
+        <span class="bk-radio">
+          <label><input type="radio" name="bk_content" value="db_icons"
+            <?= $bk['bk_content'] !== 'db' ? 'checked' : '' ?>> 数据库 + 图标</label>
+          <label><input type="radio" name="bk_content" value="db"
+            <?= $bk['bk_content'] === 'db' ? 'checked' : '' ?>> 仅数据库</label>
+        </span>
+      </label>
+      <label class="span2">备份目标
+        <span class="bk-radio" id="bk-targets">
+          <?php foreach (['r2' => 'Cloudflare R2（默认，免费额度内）', 'oss' => '阿里云 OSS',
+                          'cos' => '腾讯云 COS', 'mail' => '邮箱', 'webdav' => 'WebDAV 网盘'] as $t => $label): ?>
+          <label><input type="radio" name="bk_target" value="<?= $t ?>"
+            <?= $bk['bk_target'] === $t ? 'checked' : '' ?>> <?= $label ?></label>
+          <?php endforeach; ?>
+        </span>
+      </label>
+
+      <div class="bk-target span2" data-target="r2">
+        <div class="form-grid">
+          <?php $bkText('bk_r2_account_id', 'Account ID', 'Cloudflare 账号 ID'); ?>
+          <?php $bkText('bk_r2_bucket', 'Bucket', '如 nav-backup'); ?>
+          <?php $bkSecret('bk_r2_access_key_id', 'AccessKey ID'); ?>
+          <?php $bkSecret('bk_r2_secret', 'Secret Access Key'); ?>
+          <?php $bkText('bk_r2_prefix', '路径前缀', 'nav-backup'); ?>
+        </div>
+      </div>
+      <div class="bk-target span2" data-target="oss">
+        <div class="form-grid">
+          <?php $bkSecret('bk_oss_access_key_id', 'AccessKey ID'); ?>
+          <?php $bkSecret('bk_oss_secret', 'AccessKey Secret'); ?>
+          <?php $bkText('bk_oss_endpoint', 'Endpoint', '如 oss-cn-guangzhou.aliyuncs.com'); ?>
+          <?php $bkText('bk_oss_bucket', 'Bucket'); ?>
+          <?php $bkText('bk_oss_prefix', '路径前缀', 'nav-backup'); ?>
+        </div>
+      </div>
+      <div class="bk-target span2" data-target="cos">
+        <div class="form-grid">
+          <?php $bkSecret('bk_cos_secret_id', 'SecretId'); ?>
+          <?php $bkSecret('bk_cos_secret_key', 'SecretKey'); ?>
+          <?php $bkText('bk_cos_region', 'Region', '如 ap-guangzhou'); ?>
+          <?php $bkText('bk_cos_bucket', 'Bucket', '如 mybucket-1250000000'); ?>
+          <?php $bkText('bk_cos_prefix', '路径前缀', 'nav-backup'); ?>
+        </div>
+      </div>
+      <div class="bk-target span2" data-target="mail">
+        <div class="form-grid">
+          <?php $bkText('bk_mail_host', 'SMTP 服务器', '如 smtp.qq.com'); ?>
+          <label>端口
+            <input name="bk_mail_port" type="number" value="<?= e($bk['bk_mail_port']) ?>">
+          </label>
+          <label>加密方式
+            <select name="bk_mail_encrypt">
+              <?php foreach (['ssl' => 'SSL（465 端口）', 'tls' => 'TLS / STARTTLS（587 端口）', 'none' => '无加密'] as $v => $label): ?>
+              <option value="<?= $v ?>" <?= $bk['bk_mail_encrypt'] === $v ? 'selected' : '' ?>><?= $label ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <?php $bkText('bk_mail_user', '邮箱账号', '如 you@qq.com'); ?>
+          <?php $bkSecret('bk_mail_pass', '授权码 / 密码', '邮箱 SMTP 授权码'); ?>
+          <?php $bkText('bk_mail_from', '发件人（留空同账号）'); ?>
+          <?php $bkText('bk_mail_to', '收件人（多个用逗号分隔）'); ?>
+        </div>
+        <p class="hint">邮箱备份以附件发送 zip，无法自动清理旧邮件，请定期手动删除；保留份数只对本地副本生效。</p>
+      </div>
+      <div class="bk-target span2" data-target="webdav">
+        <div class="form-grid">
+          <?php $bkText('bk_dav_url', 'WebDAV 地址', '如 https://dav.jianguoyun.com/dav/'); ?>
+          <?php $bkText('bk_dav_dir', '目录', 'nav-backup'); ?>
+          <?php $bkText('bk_dav_user', '账号'); ?>
+          <?php $bkSecret('bk_dav_pass', '密码 / 应用密码'); ?>
+        </div>
+      </div>
+
+      <div class="form-actions span2">
+        <button type="submit" name="action" value="save_backup">保存备份设置</button>
+        <button type="submit" name="action" value="backup_test">测试连接</button>
+        <button type="submit" name="action" value="backup_now"
+          onclick="return confirm('立即执行一次备份？会先保存当前表单设置。')">立即备份</button>
+      </div>
+    </form>
+    <h3>宝塔计划任务触发（可选，更准时）</h3>
+    <p class="hint">在宝塔「计划任务」里建一个每天访问下面地址的任务（类型选「访问 URL」），
+      到期才会真正备份，没到期访问不会重复备份。地址含密钥，不要外泄。</p>
+    <div class="bk-trigger">
+      <input id="bk-trigger-url" readonly value="<?= e(bk_trigger_url($bk)) ?>">
+      <button type="button" id="bk-copy">复制地址</button>
+      <form method="post" class="inline-form"
+            onsubmit="return confirm('重置后旧触发地址立即失效，确定？')">
+        <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+        <button type="submit" name="action" value="backup_reset_token" class="danger">重置密钥</button>
+      </form>
+    </div>
+    <p class="hint">备份包为 zip（nav.db<?= $bk['bk_content'] === 'db' ? '' : ' + icons/ 图标' ?>），
+      本地同时留一份在 <code>data/backups/</code>。包内数据库已清除备份密钥与触发令牌，
+      恢复后需重新填写本页配置；备份含私有链接与管理员密码哈希，请妥善保管。</p>
+    <script>
+    (function () {
+      var radios = document.querySelectorAll('#bk-targets input[name=bk_target]');
+      function show() {
+        var cur = document.querySelector('#bk-targets input[name=bk_target]:checked');
+        document.querySelectorAll('.bk-target').forEach(function (el) {
+          el.style.display = cur && el.dataset.target === cur.value ? '' : 'none';
+        });
+      }
+      radios.forEach(function (r) { r.addEventListener('change', show); });
+      show();
+      var copyBtn = document.getElementById('bk-copy');
+      if (copyBtn) copyBtn.addEventListener('click', function () {
+        var input = document.getElementById('bk-trigger-url');
+        input.select();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(input.value).then(function () { copyBtn.textContent = '已复制'; });
+        } else if (document.execCommand('copy')) { copyBtn.textContent = '已复制'; }
+        setTimeout(function () { copyBtn.textContent = '复制地址'; }, 2000);
+      });
+    })();
+    </script>
   </section>
   <?php endif; ?>
 
