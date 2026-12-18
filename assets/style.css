@@ -546,3 +546,10 @@ html.dark .bk-target{background:#14181d}
 .bk-trigger input{flex:1 1 420px;height:30px;padding:0 10px;border:1px solid var(--line);
   border-radius:9px;font-size:13px;box-sizing:border-box}
 .bk-trigger form{margin:0}
+
+/* 数据备份子标签 */
+.sub-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.sub-tabs button{background:#fff;border:1px solid var(--green);color:var(--green);
+  border-radius:6px;padding:0 16px;height:30px;cursor:pointer;font-size:14px}
+.sub-tabs button:hover{background:var(--green);color:#fff}
+.sub-tabs button.active{background:var(--green);color:#fff}

@@ -335,7 +335,7 @@ function render_home(PDO $pdo, array $cfg): void
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
+<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 12))) ?>px}</style>
 </head>
 <body<?= ($cfg['show_host'] ?? '1') === '0' ? ' class="no-host"' : '' ?>>
 <aside class="sidebar">
@@ -352,7 +352,7 @@ function render_home(PDO $pdo, array $cfg): void
   </nav>
   <div class="side-foot">
     <?php if (is_admin()): ?>
-      <a href="index.php?c=admin">后台管理</a> · <a href="index.php?c=logout">退出</a>
+      <a href="index.php?c=admin" target="_blank" rel="noopener">后台管理</a> · <a href="index.php?c=logout">退出</a>
     <?php else: ?>
       <a href="index.php?c=login">管理员登录</a>
     <?php endif; ?>
@@ -466,7 +466,7 @@ function render_login(array $cfg, string $error): void
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
+<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 12))) ?>px}</style>
 </head>
 <body class="login-body">
 <form class="login-box" method="post">
@@ -686,7 +686,7 @@ function handle_admin(PDO $pdo, array $cfg): void
             }
             $cols = (int)($_POST['cards_per_row'] ?? 0);
             set_setting($pdo, 'cards_per_row', (string)max(0, min(8, $cols)));
-            $sfont = (int)($_POST['sidebar_font'] ?? 14);
+            $sfont = (int)($_POST['sidebar_font'] ?? 12);
             set_setting($pdo, 'sidebar_font', (string)max(12, min(18, $sfont)));
             set_setting($pdo, 'show_host', isset($_POST['show_host']) ? '1' : '0');
             $msg = '基本设置已保存，刷新前台即可看到效果';
@@ -832,7 +832,8 @@ function handle_admin(PDO $pdo, array $cfg): void
     $filterCat = (int)($_GET['cat'] ?? 0);
     $kw = trim($_GET['kw'] ?? '');
     $page = max(1, (int)($_GET['page'] ?? 1));
-    $perPage = 20;
+    $perPage = (int)($_GET['per_page'] ?? 10);
+    if (!in_array($perPage, [10, 20, 30, 40, 50], true)) $perPage = 10;
     $where = [];
     $params = [];
     if ($filterCat > 0) { $where[] = 'l.category_id = ?'; $params[] = $filterCat; }
@@ -889,7 +890,7 @@ function handle_admin(PDO $pdo, array $cfg): void
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 14))) ?>px}</style>
+<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 12))) ?>px}</style>
 </head>
 <body>
 <aside class="sidebar admin-sidebar">
@@ -903,7 +904,7 @@ function handle_admin(PDO $pdo, array $cfg): void
     <?php endforeach; ?>
   </nav>
   <div class="side-foot">
-    版本 v<?= e($appVersion) ?><br><a href="index.php">查看前台</a> · <a href="index.php?c=logout">退出登录</a>
+    版本 v<?= e($appVersion) ?><br><a href="index.php" target="_blank" rel="noopener">查看前台</a> · <a href="index.php?c=logout">退出登录</a>
   </div>
 </aside>
 
@@ -1045,6 +1046,11 @@ function handle_admin(PDO $pdo, array $cfg): void
         <?php endforeach; ?>
       </select>
       <input name="kw" value="<?= e($kw) ?>" placeholder="搜索名称 / 网址 / 简介">
+      <select name="per_page" onchange="this.form.submit()" title="每页显示">
+        <?php foreach ([10, 20, 30, 40, 50] as $n): ?>
+        <option value="<?= $n ?>"<?= $perPage === $n ? ' selected' : '' ?>>每页 <?= $n ?> 个</option>
+        <?php endforeach; ?>
+      </select>
       <button type="submit">筛选</button>
       <?php if ($filterCat || $kw): ?><a href="index.php?c=admin&tab=links">清除筛选</a><?php endif; ?>
       <a class="add-link" href="index.php?c=admin&tab=add">＋ 添加站点</a>
@@ -1092,7 +1098,7 @@ function handle_admin(PDO $pdo, array $cfg): void
     <?php if ($totalPages > 1): ?>
     <nav class="pagination">
       <?php
-      $qs = ['c' => 'admin', 'tab' => 'links', 'cat' => $filterCat, 'kw' => $kw];
+      $qs = ['c' => 'admin', 'tab' => 'links', 'cat' => $filterCat, 'kw' => $kw, 'per_page' => $perPage];
       for ($i = 1; $i <= $totalPages; $i++):
           $qs['page'] = $i;
       ?>
@@ -1208,9 +1214,9 @@ function handle_admin(PDO $pdo, array $cfg): void
       </label>
       <label>左侧栏字体大小
         <select name="sidebar_font">
-          <?php $sf = (int)($cfg['sidebar_font'] ?? 14); ?>
+          <?php $sf = (int)($cfg['sidebar_font'] ?? 12); ?>
           <?php for ($i = 12; $i <= 18; $i++): ?>
-          <option value="<?= $i ?>" <?= $sf === $i ? 'selected' : '' ?>><?= $i ?>px<?= $i === 14 ? '（默认）' : '' ?></option>
+          <option value="<?= $i ?>" <?= $sf === $i ? 'selected' : '' ?>><?= $i ?>px<?= $i === 12 ? '（默认）' : '' ?></option>
           <?php endfor; ?>
         </select>
       </label>
@@ -1235,7 +1241,12 @@ function handle_admin(PDO $pdo, array $cfg): void
   <?php endif; ?>
 
   <?php if ($tab === 'backup'): ?>
-  <section class="panel">
+  <div class="sub-tabs" id="backup-tabs">
+    <button type="button" class="active" data-btab="manual">手动备份 / 恢复</button>
+    <button type="button" data-btab="import">导入书签</button>
+    <button type="button" data-btab="schedule">定时在线备份</button>
+  </div>
+  <section class="panel" data-bpanel="manual">
     <h2>数据备份</h2>
     <p class="hint">当前数据库大小 <?= round($dbSize / 1024, 1) ?> KB，共 <?= $statCats ?> 个分类、<?= $statLinks ?> 个站点。</p>
     <div class="backup-actions">
@@ -1260,7 +1271,9 @@ function handle_admin(PDO $pdo, array $cfg): void
       <label class="file-picker"><span class="file-btn">选择文件</span><input type="file" name="db_file" accept=".db" required hidden><span class="file-name">未选择任何文件</span></label>
       <button type="submit">恢复数据库</button>
     </form>
-    <h3>导入浏览器书签</h3>
+  </section>
+  <section class="panel" data-bpanel="import" hidden>
+    <h2>导入浏览器书签</h2>
     <p class="hint">在浏览器里导出书签为 HTML 文件后上传，文件夹自动变成分类，同名分类合并、重复网址跳过。</p>
     <form method="post" enctype="multipart/form-data" class="inline-form">
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
@@ -1269,7 +1282,7 @@ function handle_admin(PDO $pdo, array $cfg): void
       <button type="submit">导入书签</button>
     </form>
   </section>
-  <section class="panel" id="bk-panel">
+  <section class="panel" id="bk-panel" data-bpanel="schedule" hidden>
     <h2>定时在线备份</h2>
     <?php
       $bk = bk_settings($pdo);
@@ -1437,6 +1450,20 @@ function handle_admin(PDO $pdo, array $cfg): void
     })();
     </script>
   </section>
+  <script>
+  (function () {
+    var tabs = document.querySelectorAll('#backup-tabs button');
+    tabs.forEach(function (b) {
+      b.addEventListener('click', function () {
+        tabs.forEach(function (x) { x.classList.remove('active'); });
+        b.classList.add('active');
+        document.querySelectorAll('[data-bpanel]').forEach(function (el) {
+          el.hidden = el.dataset.bpanel !== b.dataset.btab;
+        });
+      });
+    });
+  })();
+  </script>
   <?php endif; ?>
 
   <?php if ($tab === 'upgrade'): ?>

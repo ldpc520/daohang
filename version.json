@@ -1,6 +1,6 @@
 {
-  "version": "1.4.19",
+  "version": "1.4.20",
   "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
   "sha256": "",
-  "notes": "新增定时在线备份：可选 Cloudflare R2（默认）/阿里云 OSS/腾讯云 COS/邮箱/WebDAV，备份内容可选仅数据库或数据库+图标，伪定时+宝塔计划任务触发，自动清理旧备份"
+  "notes": "全部站点加每页显示数量下拉（10/20/30/40/50，默认10）；左侧栏字体默认12px；数据备份页改TAB标签管理（手动备份/导入书签/定时在线备份）；查看前台/后台管理新窗口打开"
 }
