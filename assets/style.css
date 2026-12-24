@@ -553,3 +553,45 @@ html.dark .bk-target{background:#14181d}
   border-radius:6px;padding:0 16px;height:30px;cursor:pointer;font-size:14px}
 .sub-tabs button:hover{background:var(--green);color:#fff}
 .sub-tabs button.active{background:var(--green);color:#fff}
+
+/* v1.4.21: 风格1「宝塔克制动效」流体高亮/卡片追光/错落浮现 */
+.cat-nav{position:relative}
+.cat-nav a{position:relative;z-index:1;transition:color .25s}
+.nav-glider{position:absolute;left:0;top:0;background:#fff;border:1.5px solid var(--green);
+  border-radius:9px;opacity:0;pointer-events:none;z-index:0;
+  transition:transform .34s cubic-bezier(.34,1.25,.64,1),width .34s cubic-bezier(.34,1.25,.64,1),
+  height .34s cubic-bezier(.34,1.25,.64,1),opacity .2s}
+.sidebar .cat-nav a.active{background:transparent}
+.engines{position:relative}
+.engine{position:relative;z-index:1;transition:color .25s,border-color .25s}
+.engine-glider{position:absolute;left:0;top:0;background:var(--green);border-radius:999px;
+  pointer-events:none;z-index:0;transition:transform .32s cubic-bezier(.34,1.25,.64,1),
+  width .32s cubic-bezier(.34,1.25,.64,1),height .32s cubic-bezier(.34,1.25,.64,1)}
+.engines.has-glider .engine.active{background:transparent;border-color:transparent}
+.card{position:relative;overflow:hidden;transition:transform .25s,box-shadow .25s,border-color .25s}
+.card .site-icon,.card .card-text{position:relative;z-index:1}
+@media(hover:hover) and (pointer:fine){
+  .card::before{content:"";position:absolute;inset:0;z-index:0;opacity:0;transition:opacity .3s;
+    background:radial-gradient(120px circle at var(--mx,50%) var(--my,50%),
+    color-mix(in srgb,var(--green) 14%,transparent),transparent 70%)}
+  .card:hover::before{opacity:1}
+}
+.reveal{opacity:0;transform:translateY(14px)}
+.reveal.in{opacity:1;transform:none;transition:opacity .38s ease,transform .38s cubic-bezier(.22,.8,.36,1);
+  transition-delay:var(--d,0ms)}
+.searchbar{animation:riseIn .4s cubic-bezier(.22,.8,.36,1)}
+.panel{animation:riseIn .35s cubic-bezier(.22,.8,.36,1)}
+.stat-card{animation:riseIn .38s cubic-bezier(.22,.8,.36,1) backwards}
+.stat-card:nth-child(2){animation-delay:80ms}
+.stat-card:nth-child(3){animation-delay:160ms}
+.stat-card:nth-child(4){animation-delay:240ms}
+.admin-sidebar .cat-nav a.active{animation:navIn .35s cubic-bezier(.22,.8,.36,1)}
+.sub-tabs button{transition:background .25s,color .25s,transform .15s}
+.sub-tabs button:active,.engine:active{transform:scale(.96)}
+@keyframes riseIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes navIn{from{opacity:.4;transform:translateX(-8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+  .reveal{opacity:1;transform:none}
+}
+.reveal.in:hover{transition-delay:0ms}

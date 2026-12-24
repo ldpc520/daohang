@@ -74,3 +74,60 @@
     }
   });
 })();
+
+/* v1.4.21: 风格1「宝塔克制动效」 */
+(function () {
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function glider(container, itemSel, cls) {
+    if (!container) return null;
+    var g = document.createElement('span');
+    g.className = cls;
+    container.appendChild(g);
+    function move(animate) {
+      var a = container.querySelector(itemSel + '.active');
+      if (!a) { g.style.opacity = '0'; return; }
+      if (!animate) g.style.transition = 'none';
+      g.style.width = a.offsetWidth + 'px';
+      g.style.height = a.offsetHeight + 'px';
+      g.style.transform = 'translate(' + a.offsetLeft + 'px,' + a.offsetTop + 'px)';
+      g.style.opacity = '1';
+      if (!animate) requestAnimationFrame(function () { g.style.transition = ''; });
+    }
+    container.querySelectorAll(itemSel).forEach(function (el) {
+      el.addEventListener('click', function () { requestAnimationFrame(function () { move(true); }); });
+    });
+    addEventListener('resize', function () { move(false); });
+    move(false);
+    return move;
+  }
+  glider(document.querySelector('.cat-nav'), 'a', 'nav-glider');
+  var engines = document.querySelector('.engines');
+  if (engines) { engines.classList.add('has-glider'); glider(engines, '.engine', 'engine-glider'); }
+
+  if (matchMedia('(hover:hover) and (pointer:fine)').matches) {
+    document.querySelectorAll('.card').forEach(function (card) {
+      card.addEventListener('pointermove', function (e) {
+        var r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+        card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+      });
+    });
+  }
+
+  if (!reduce && 'IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+      });
+    }, { threshold: 0.08 });
+    document.querySelectorAll('.cat-section').forEach(function (sec) {
+      var h = sec.querySelector('h2');
+      if (h) { h.classList.add('reveal'); io.observe(h); }
+      sec.querySelectorAll('.card').forEach(function (card, i) {
+        card.classList.add('reveal');
+        card.style.setProperty('--d', Math.min(i, 10) * 80 + 'ms');
+        io.observe(card);
+      });
+    });
+  }
+})();
