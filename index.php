@@ -16,8 +16,55 @@ $cfg = config();
 foreach (get_settings($pdo) as $k => $v) {
     if ($v !== '') $cfg[$k] = $v;
 }
+function theme_palettes(): array
+{
+    // 主色 / 辅色为用户提供的原始色值；其余为同色系派生色，保证文字与侧栏可读。
+    return [
+        'rose'      => ['蔷薇', '湛蓝', '#ED765F', '#1F3D55', '#C8503C', '#1F3D55', '#F6F1EE', '#FBE9E4', '#E8D8D2'],
+        'luodian'   => ['螺甸紫', '芡实白', '#737699', '#E2E2E4', '#5B5E7D', '#454866', '#ECECF0', '#E2E2E4', '#D2D3DC'],
+        'wasong'    => ['瓦松绿', '凝脂', '#6C8C74', '#F1E7CC', '#4F7058', '#40584A', '#F1E7CC', '#E7EFE4', '#D8DCC8'],
+        'coral'     => ['珊瑚红', '奶霜白', '#E8877D', '#F6E0C8', '#C75F54', '#6B443F', '#F8E9D8', '#FBE3DC', '#ECD2C2'],
+        'qiubo'     => ['秋波', '浅米', '#68AEC6', '#F9F9DD', '#3F7F99', '#315E6E', '#F4F6DF', '#E2F0F4', '#D4E2D8'],
+        'mihuang'   => ['蜜黄', '月魄', '#FBD159', '#B2B6B5', '#8A6D00', '#5F6663', '#F1F0E4', '#FFF0B8', '#DDD8BE'],
+        'lotus'     => ['荷叶绿', '珍珠灰', '#8CB782', '#F2EFE7', '#527F4B', '#405A3D', '#F2EFE7', '#E6EFE0', '#D5DFCA'],
+        'turquoise' => ['松石', '素灰色', '#6CA9AE', '#576570', '#3F7D83', '#576570', '#E9EEEE', '#DDEBEC', '#CBD8D8'],
+    ];
+}
+
+function theme_palette_data(array $cfg): ?array
+{
+    $key = (string)($cfg['theme_palette'] ?? 'default');
+    return theme_palettes()[$key] ?? null;
+}
+
+function theme_html_attr(array $cfg): string
+{
+    $key = (string)($cfg['theme_palette'] ?? 'default');
+    return isset(theme_palettes()[$key]) ? ' data-palette="' . e($key) . '"' : '';
+}
+
+function theme_style(array $cfg): string
+{
+    $sidebarFont = max(12, min(18, (int)($cfg['sidebar_font'] ?? 12)));
+    $palette = theme_palette_data($cfg);
+    if (!$palette) {
+        return '<style>:root{--green:' . e($cfg['theme_color']) . ';--sidebar-font:' . $sidebarFont . 'px}</style>';
+    }
+    return '<style>:root{--green:' . $palette[4]
+        . ';--accent-text:' . $palette[4]
+        . ';--palette-main:' . $palette[2]
+        . ';--palette-aux:' . $palette[3]
+        . ';--palette-sidebar:' . $palette[5]
+        . ';--palette-bg:' . $palette[6]
+        . ';--palette-soft:' . $palette[7]
+        . ';--palette-line:' . $palette[8]
+        . ';--sidebar-font:' . $sidebarFont . 'px}</style>';
+}
+
 $cfg['theme_color'] = preg_match('/^#[0-9a-fA-F]{6}$/', $cfg['theme_color'] ?? '')
     ? $cfg['theme_color'] : '#20a53a';
+$cfg['theme_palette'] = isset(theme_palettes()[$cfg['theme_palette'] ?? ''])
+    ? $cfg['theme_palette'] : 'default';
 $c = $_GET['c'] ?? 'home';
 
 /* ---------------- 定时备份触发（宝塔计划任务访问，密钥校验） ---------------- */
@@ -327,7 +374,7 @@ function render_home(PDO $pdo, array $cfg): void
     $total = count($links);
     ?>
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"<?= theme_html_attr($cfg) ?>>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -335,7 +382,7 @@ function render_home(PDO $pdo, array $cfg): void
 <meta name="description" content="<?= e($cfg['site_desc']) ?>">
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 12))) ?>px}</style>
+<?= theme_style($cfg) ?>
 </head>
 <body<?= ($cfg['show_host'] ?? '1') === '0' ? ' class="no-host"' : '' ?>>
 <aside class="sidebar">
@@ -459,14 +506,14 @@ function render_login(array $cfg, string $error): void
 {
     ?>
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"<?= theme_html_attr($cfg) ?>>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 12))) ?>px}</style>
+<?= theme_style($cfg) ?>
 </head>
 <body class="login-body">
 <form class="login-box" method="post">
@@ -684,6 +731,10 @@ function handle_admin(PDO $pdo, array $cfg): void
             if (preg_match('/^#[0-9a-fA-F]{6}$/', $color)) {
                 set_setting($pdo, 'theme_color', $color);
             }
+            $palette = trim($_POST['theme_palette'] ?? 'default');
+            if ($palette === 'default' || isset(theme_palettes()[$palette])) {
+                set_setting($pdo, 'theme_palette', $palette);
+            }
             $cols = (int)($_POST['cards_per_row'] ?? 0);
             set_setting($pdo, 'cards_per_row', (string)max(0, min(8, $cols)));
             $sfont = (int)($_POST['sidebar_font'] ?? 12);
@@ -883,14 +934,14 @@ function handle_admin(PDO $pdo, array $cfg): void
     ];
     ?>
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"<?= theme_html_attr($cfg) ?>>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>后台管理 · <?= e($cfg['site_name']) ?></title>
 <?php if (!empty($cfg['site_logo'])): ?><link rel="icon" href="<?= e($cfg['site_logo']) ?>"><?php endif; ?>
 <link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
-<style>:root{--green:<?= e($cfg['theme_color']) ?>;--sidebar-font:<?= max(12,min(18,(int)($cfg['sidebar_font'] ?? 12))) ?>px}</style>
+<?= theme_style($cfg) ?>
 </head>
 <body>
 <aside class="sidebar admin-sidebar">
@@ -1203,6 +1254,28 @@ function handle_admin(PDO $pdo, array $cfg): void
           <?php endforeach; ?>
         </span>
       </label>
+      <div class="span2 palette-field">
+        <span class="palette-title">主题配色</span>
+        <span class="palette-grid" id="palette-grid">
+          <label class="palette-choice">
+            <input type="radio" name="theme_palette" value="default"<?= ($cfg['theme_palette'] ?? 'default') === 'default' ? ' checked' : '' ?>>
+            <span class="palette-swatches"><i id="default-palette-main" style="background:<?= e($cfg['theme_color']) ?>"></i><i style="background:#2c323b"></i></span>
+            <span class="palette-name">默认配色</span>
+            <small>保留现有主题颜色</small>
+          </label>
+          <?php foreach (theme_palettes() as $key => $palette): ?>
+          <label class="palette-choice" data-main="<?= $palette[2] ?>" data-aux="<?= $palette[3] ?>"
+                 data-accent="<?= $palette[4] ?>" data-sidebar="<?= $palette[5] ?>" data-bg="<?= $palette[6] ?>"
+                 data-soft="<?= $palette[7] ?>" data-line="<?= $palette[8] ?>">
+            <input type="radio" name="theme_palette" value="<?= $key ?>"<?= ($cfg['theme_palette'] ?? '') === $key ? ' checked' : '' ?>>
+            <span class="palette-swatches"><i style="background:<?= $palette[2] ?>"></i><i style="background:<?= $palette[3] ?>"></i></span>
+            <span class="palette-name"><?= $palette[0] ?> + <?= $palette[1] ?></span>
+            <small><?= $palette[2] ?> / <?= $palette[3] ?></small>
+          </label>
+          <?php endforeach; ?>
+        </span>
+        <span class="hint">点选可即时预览，保存后前台、登录页和后台一起生效；切回「默认配色」会恢复上方主题颜色。</span>
+      </div>
       <label>前台每排卡片数
         <select name="cards_per_row">
           <?php $cols = (int)($cfg['cards_per_row'] ?? 0); ?>
@@ -1231,11 +1304,47 @@ function handle_admin(PDO $pdo, array $cfg): void
       </div>
     </form>
     <script>
-    document.querySelectorAll('.preset').forEach(function (b) {
-      b.addEventListener('click', function () {
-        document.getElementById('theme-color').value = b.dataset.color;
+    (function () {
+      var root = document.documentElement;
+      var colorInput = document.getElementById('theme-color');
+      var defaultSwatch = document.getElementById('default-palette-main');
+      function previewDefault() {
+        root.removeAttribute('data-palette');
+        root.style.setProperty('--green', colorInput.value);
+        if (defaultSwatch) defaultSwatch.style.background = colorInput.value;
+      }
+      function previewPalette(choice) {
+        if (!choice || choice.querySelector('input').value === 'default') {
+          previewDefault();
+          return;
+        }
+        root.dataset.palette = choice.querySelector('input').value;
+        root.style.setProperty('--green', choice.dataset.accent);
+        root.style.setProperty('--accent-text', choice.dataset.accent);
+        root.style.setProperty('--palette-main', choice.dataset.main);
+        root.style.setProperty('--palette-aux', choice.dataset.aux);
+        root.style.setProperty('--palette-sidebar', choice.dataset.sidebar);
+        root.style.setProperty('--palette-bg', choice.dataset.bg);
+        root.style.setProperty('--palette-soft', choice.dataset.soft);
+        root.style.setProperty('--palette-line', choice.dataset.line);
+      }
+      document.querySelectorAll('.palette-choice input').forEach(function (radio) {
+        radio.addEventListener('change', function () {
+          previewPalette(radio.closest('.palette-choice'));
+        });
       });
-    });
+      document.querySelectorAll('.preset').forEach(function (b) {
+        b.addEventListener('click', function () {
+          colorInput.value = b.dataset.color;
+          document.querySelector('.palette-choice input[value="default"]').checked = true;
+          previewDefault();
+        });
+      });
+      colorInput.addEventListener('input', function () {
+        document.querySelector('.palette-choice input[value="default"]').checked = true;
+        previewDefault();
+      });
+    })();
     </script>
   </section>
   <?php endif; ?>

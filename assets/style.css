@@ -595,3 +595,88 @@ html.dark .bk-target{background:#14181d}
   .reveal{opacity:1;transform:none}
 }
 .reveal.in:hover{transition-delay:0ms}
+
+/* v1.4.22: 素雅双色主题（默认配色不带 data-palette，保持原样） */
+.palette-field{display:flex;flex-direction:column;gap:8px}
+.palette-title{font-size:14px;color:#555}
+.palette-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.palette-choice{position:relative;display:flex;flex-direction:column;gap:4px;padding:10px;
+  border:1.5px solid var(--line);border-radius:11px;background:#fff;cursor:pointer;
+  transition:border-color .2s,box-shadow .2s,transform .2s}
+.palette-choice:hover{transform:translateY(-2px);border-color:var(--green);
+  box-shadow:0 7px 18px color-mix(in srgb,var(--green) 16%,transparent)}
+.palette-choice:has(input:checked){border-color:var(--green);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--green) 24%,transparent)}
+.palette-choice input{position:absolute;opacity:0;pointer-events:none}
+.palette-swatches{display:flex;height:28px;overflow:hidden;border-radius:7px;border:1px solid rgba(0,0,0,.08)}
+.palette-swatches i{flex:1}
+.palette-name{font-size:13.5px;font-weight:700;color:#333}
+.palette-choice small{font-size:11px;color:#8a929e;letter-spacing:.02em}
+@media(max-width:700px){.palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+html[data-palette] body{background:var(--palette-bg)}
+html[data-palette] .sidebar{background:linear-gradient(180deg,var(--palette-sidebar),
+  color-mix(in srgb,var(--palette-sidebar) 78%,black));
+  box-shadow:2px 0 16px color-mix(in srgb,var(--palette-sidebar) 32%,transparent)}
+html[data-palette] .cat-nav a:hover{background:color-mix(in srgb,var(--palette-main) 18%,transparent)}
+html[data-palette] .sidebar .cat-nav a.active{color:var(--accent-text);border-color:var(--palette-main)}
+html[data-palette] .sidebar .cat-nav a.active em{color:var(--accent-text)}
+html[data-palette] .nav-glider{border-color:var(--palette-main)}
+html[data-palette] .logo-default{background:linear-gradient(135deg,var(--palette-main),var(--accent-text));
+  box-shadow:0 5px 14px color-mix(in srgb,var(--palette-main) 45%,transparent)}
+html[data-palette] .searchbar,html[data-palette] .panel{
+  background:color-mix(in srgb,var(--palette-soft) 42%,#fff);border-color:var(--palette-line)}
+html[data-palette] .card{border-color:var(--palette-line)}
+html[data-palette] .card:hover{border-color:var(--palette-main);
+  box-shadow:0 9px 22px color-mix(in srgb,var(--palette-main) 22%,transparent)}
+html[data-palette] .cat-section h2 .bar{background:var(--palette-main)}
+html[data-palette] .engine{background:color-mix(in srgb,var(--palette-soft) 55%,#fff);border-color:var(--palette-line)}
+html[data-palette] .engine.active{color:#fff}
+html[data-palette] .engine-glider{background:var(--accent-text)}
+html[data-palette] #search-input{background:#fff;border-color:var(--palette-line)}
+html[data-palette] .tag{color:var(--accent-text);border-color:color-mix(in srgb,var(--palette-main) 55%,white);
+  background:color-mix(in srgb,var(--palette-main) 13%,white)}
+html[data-palette] .table th{background:var(--palette-soft);color:var(--accent-text)}
+html[data-palette] .table tr:hover td{background:color-mix(in srgb,var(--palette-soft) 55%,#fff)}
+html[data-palette] .notice,html[data-palette] .bk-target{background:var(--palette-soft);border-color:var(--palette-line)}
+html[data-palette] .stat-card:nth-child(1){background:linear-gradient(135deg,var(--palette-main),var(--accent-text))}
+html[data-palette] .stat-card:nth-child(2){background:linear-gradient(135deg,var(--palette-sidebar),
+  color-mix(in srgb,var(--palette-sidebar) 72%,white))}
+html[data-palette] .stat-card:nth-child(3){background:linear-gradient(135deg,var(--accent-text),
+  color-mix(in srgb,var(--palette-main) 72%,white))}
+html[data-palette] .stat-card:nth-child(4){background:linear-gradient(135deg,
+  color-mix(in srgb,var(--palette-sidebar) 78%,var(--palette-main)),var(--palette-main))}
+html[data-palette] .login-body{background:linear-gradient(145deg,var(--palette-sidebar),
+  color-mix(in srgb,var(--palette-main) 45%,var(--palette-sidebar)))}
+html[data-palette] .login-box{background:color-mix(in srgb,var(--palette-aux) 28%,#fff);
+  border:1px solid var(--palette-line);box-shadow:0 18px 45px rgba(0,0,0,.22)}
+html[data-palette] .sub-tabs button.active{background:var(--accent-text);color:#fff}
+@media(hover:hover) and (pointer:fine){
+  html[data-palette] .card::before{background:radial-gradient(120px circle at var(--mx,50%) var(--my,50%),
+    color-mix(in srgb,var(--palette-main) 20%,transparent),transparent 70%)}
+}
+
+/* 双色主题深色模式：底色取侧栏同色系加深，主色提亮保证文字可读 */
+html.dark[data-palette]{--green:color-mix(in srgb,var(--palette-main) 76%,white)}
+html.dark[data-palette] body,html.dark[data-palette] .main{
+  background:color-mix(in srgb,var(--palette-sidebar) 58%,black)}
+html.dark[data-palette] .searchbar,html.dark[data-palette] .panel,html.dark[data-palette] .card{
+  background:color-mix(in srgb,var(--palette-sidebar) 72%,black);
+  border-color:color-mix(in srgb,var(--palette-main) 28%,transparent)}
+html.dark[data-palette] #search-input,html.dark[data-palette] input,
+html.dark[data-palette] select,html.dark[data-palette] textarea{
+  background:color-mix(in srgb,var(--palette-sidebar) 52%,black);
+  border-color:color-mix(in srgb,var(--palette-main) 30%,transparent)}
+html.dark[data-palette] .engine{background:color-mix(in srgb,var(--palette-sidebar) 66%,black);
+  border-color:color-mix(in srgb,var(--palette-main) 30%,transparent)}
+html.dark[data-palette] .engine.active{color:#fff}
+html.dark[data-palette] .engine-glider,html.dark[data-palette] .sub-tabs button.active{
+  background:var(--accent-text);color:#fff}
+html.dark[data-palette] .sidebar .cat-nav a.active{color:var(--accent-text)}
+html.dark[data-palette] .table th{background:color-mix(in srgb,var(--palette-sidebar) 82%,black);color:#fff}
+html.dark[data-palette] .table tr:hover td{background:color-mix(in srgb,var(--palette-main) 12%,transparent)}
+html.dark[data-palette] .palette-choice{background:color-mix(in srgb,var(--palette-sidebar) 72%,black);
+  border-color:color-mix(in srgb,var(--palette-main) 30%,transparent)}
+html.dark[data-palette] .palette-name{color:#e8edf2}
+html.dark[data-palette] .palette-title{color:#d7dde5}
+html.dark[data-palette] #search-form button{background:var(--accent-text);border-color:var(--accent-text);color:#fff}
