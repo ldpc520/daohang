@@ -855,3 +855,23 @@ html.dark[data-palette] .board-col{background:color-mix(in srgb,var(--palette-si
 .admin-sidebar .cat-nav a.active{animation:none}
 .admin-nav a.active .cat-ico{color:var(--green)}
 html[data-palette] .admin-nav a.active .cat-ico{color:var(--accent-text)}
+
+/* v1.4.24: 侧栏 hover 白底高亮块下文字/图标变深色可读(前台+后台,含收起态与深色) */
+.sidebar .cat-nav.has-glider a:hover,.sidebar .cat-nav.has-glider a:focus-visible,
+.admin-nav.has-glider a:hover,.admin-nav.has-glider a:focus-visible{
+  background:transparent;color:var(--accent-text,var(--green-dark))}
+.sidebar .cat-nav.has-glider a:hover .cat-ico,.sidebar .cat-nav.has-glider a:focus-visible .cat-ico,
+.admin-nav.has-glider a:hover .cat-ico,.admin-nav.has-glider a:focus-visible .cat-ico{
+  color:var(--accent-text,var(--green-dark))}
+.sidebar .cat-nav.has-glider a:hover em,.sidebar .cat-nav.has-glider a:focus-visible em{
+  color:var(--accent-text,var(--green-dark));
+  background:color-mix(in srgb,var(--accent-text,var(--green-dark)) 12%,transparent)}
+.cat-nav a .cat-ico,.cat-nav a em{transition:color .25s,background-color .25s}
+/* 高亮块离开 active 项时,active 文字恢复白色,不与深色侧栏撞色 */
+.sidebar .cat-nav.has-glider:hover a.active:not(:hover),
+.sidebar .cat-nav.has-glider:focus-within a.active:not(:focus-visible),
+.admin-nav.has-glider:hover a.active:not(:hover),
+.admin-nav.has-glider:focus-within a.active:not(:focus-visible){color:#fff;border-color:transparent}
+.sidebar .cat-nav.has-glider:hover a.active:not(:hover) .cat-ico,
+.sidebar .cat-nav.has-glider:hover a.active:not(:hover) em,
+.admin-nav.has-glider:hover a.active:not(:hover) .cat-ico{color:#fff}

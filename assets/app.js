@@ -78,13 +78,13 @@
 /* v1.4.21: 风格1「宝塔克制动效」 */
 (function () {
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function glider(container, itemSel, cls) {
+  function glider(container, itemSel, cls, followHover) {
     if (!container) return null;
     var g = document.createElement('span');
     g.className = cls;
     container.appendChild(g);
-    function move(animate) {
-      var a = container.querySelector(itemSel + '.active');
+    if (followHover) container.classList.add('has-glider');
+    function moveTo(a, animate) {
       if (!a) { g.style.opacity = '0'; return; }
       if (!animate) g.style.transition = 'none';
       g.style.width = a.offsetWidth + 'px';
@@ -93,14 +93,23 @@
       g.style.opacity = '1';
       if (!animate) requestAnimationFrame(function () { g.style.transition = ''; });
     }
+    function move(animate) { moveTo(container.querySelector(itemSel + '.active'), animate); }
     container.querySelectorAll(itemSel).forEach(function (el) {
       el.addEventListener('click', function () { requestAnimationFrame(function () { move(true); }); });
+      if (followHover) {
+        el.addEventListener('mouseenter', function () { moveTo(el, true); });
+        el.addEventListener('focus', function () { moveTo(el, true); });
+      }
     });
+    if (followHover) {
+      container.addEventListener('mouseleave', function () { move(true); });
+      container.addEventListener('focusout', function () { move(true); });
+    }
     addEventListener('resize', function () { move(false); });
     move(false);
     return move;
   }
-  glider(document.querySelector('.cat-nav'), 'a', 'nav-glider');
+  glider(document.querySelector('.cat-nav'), 'a', 'nav-glider', true);
   var engines = document.querySelector('.engines');
   if (engines) { engines.classList.add('has-glider'); glider(engines, '.engine', 'engine-glider'); }
 
