@@ -919,6 +919,50 @@ function handle_admin(PDO $pdo, array $cfg): void
     $statClicks = (int)$pdo->query('SELECT COALESCE(SUM(clicks),0) FROM links')->fetchColumn();
     $dbSize = file_exists($cfg['db_path']) ? filesize($cfg['db_path']) : 0;
 
+    // v1.4.23 后台六步：状态统计 / 图表 / 看板 / 快速搜索 / 时间轴数据（只读，不改数据）
+    $statusRow = $pdo->query(
+        "SELECT SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END) AS dead,
+                SUM(CASE WHEN status = 1 AND checked_at <> '' THEN 1 ELSE 0 END) AS alive,
+                SUM(CASE WHEN status = 1 AND (checked_at = '' OR checked_at IS NULL) THEN 1 ELSE 0 END) AS unchecked
+         FROM links")->fetch();
+    $statDead = (int)($statusRow['dead'] ?? 0);
+    $statAlive = (int)($statusRow['alive'] ?? 0);
+    $statUnchecked = (int)($statusRow['unchecked'] ?? 0);
+    $statChecked = $statAlive + $statDead;
+    $healthPct = $statChecked > 0 ? (int)round($statAlive * 100 / $statChecked) : 0;
+    $catStats = $pdo->query(
+        "SELECT cat.id, cat.name, COUNT(l.id) AS n, COALESCE(SUM(l.clicks),0) AS clicks
+         FROM categories cat LEFT JOIN links l ON l.category_id = cat.id
+         GROUP BY cat.id ORDER BY cat.sort, cat.id")->fetchAll();
+    $topLinks = $pdo->query(
+        "SELECT l.id, l.name, l.clicks, cat.name AS category_name FROM links l
+         JOIN categories cat ON cat.id = l.category_id
+         ORDER BY l.clicks DESC, l.id LIMIT 10")->fetchAll();
+    $maxClicks = $topLinks ? max(1, (int)$topLinks[0]['clicks']) : 1;
+    $boardStmt = $pdo->prepare(
+        "SELECT l.*, cat.name AS category_name FROM links l
+         JOIN categories cat ON cat.id = l.category_id $whereSql
+         ORDER BY cat.sort, l.sort, l.id");
+    $boardStmt->execute($params);
+    $boardCols = ['alive' => [], 'unchecked' => [], 'dead' => []];
+    foreach ($boardStmt->fetchAll() as $bl) {
+        if ((int)$bl['status'] === 0) $boardCols['dead'][] = $bl;
+        elseif (!empty($bl['checked_at'])) $boardCols['alive'][] = $bl;
+        else $boardCols['unchecked'][] = $bl;
+    }
+    $quickLinks = $pdo->query(
+        "SELECT l.id, l.name, cat.name AS category_name FROM links l
+         JOIN categories cat ON cat.id = l.category_id ORDER BY cat.sort, l.sort, l.id")->fetchAll();
+    $bkInfo = bk_settings($pdo);
+    $bkNextInfo = bk_next_time($bkInfo);
+    $upgradeLogLast = '';
+    $upgradeLogFile = __DIR__ . '/data/upgrade.log';
+    if (is_file($upgradeLogFile)) {
+        $logLines = array_filter(array_map('trim', file($upgradeLogFile) ?: []));
+        if ($logLines) $upgradeLogLast = end($logLines);
+    }
+    $chartColors = ['#20a53a','#1e88e5','#fb8c00','#00897b','#e53935','#3949ab','#8e24aa','#00acc1','#7cb342','#f4511e','#5e35b1','#00838f'];
+
     $versionFile = __DIR__ . '/version.txt';
     $appVersion = file_exists($versionFile) ? ltrim(trim(file_get_contents($versionFile)), 'vV') : '1.0.0';
     $updateInfo = check_remote_update($pdo);
@@ -932,6 +976,12 @@ function handle_admin(PDO $pdo, array $cfg): void
         'settings' => ['key', '修改密码'],
         'upgrade' => ['rocket', '在线升级'],
     ];
+    $tabGroups = [
+        '' => ['overview'],
+        '站点' => ['add', 'links', 'cats'],
+        '系统' => ['basic', 'backup', 'settings', 'upgrade'],
+    ];
+    $crumbLabel = $edit ? '编辑站点' : str_replace('　', '', $tabs[$tab][1] ?? '概览');
     ?>
 <!DOCTYPE html>
 <html lang="zh-CN"<?= theme_html_attr($cfg) ?>>
@@ -943,23 +993,33 @@ function handle_admin(PDO $pdo, array $cfg): void
 <link rel="stylesheet" href="assets/style.css?v=<?= @filemtime(__DIR__ . '/assets/style.css') ?: '1' ?>">
 <?= theme_style($cfg) ?>
 </head>
-<body>
+<body class="admin-page">
 <aside class="sidebar admin-sidebar">
   <div class="logo"><?= logo_html($cfg) ?><span class="logo-text"><?= e($cfg['site_name']) ?><small>WEB NAVIGATION</small></span></div>
-  <nav class="cat-nav">
-    <div class="nav-label">功能菜单</div>
-    <?php foreach ($tabs as $key => $item): ?>
-    <a href="index.php?c=admin&tab=<?= $key ?>" class="<?= $tab === $key ? 'active' : '' ?>">
+  <nav class="cat-nav admin-nav" id="admin-nav">
+    <?php foreach ($tabGroups as $groupName => $groupKeys): ?>
+    <?php if ($groupName !== ''): ?><div class="nav-label nav-group-label"><?= $groupName ?></div><?php endif; ?>
+    <?php foreach ($groupKeys as $key): $item = $tabs[$key]; ?>
+    <a href="index.php?c=admin&tab=<?= $key ?>" class="<?= $tab === $key ? 'active' : '' ?>" title="<?= str_replace('　', '', $item[1]) ?>">
       <span class="cat-ico"><?= svg_icon($item[0]) ?></span><span class="cat-name"><?= $item[1] ?></span><?php if ($key === 'upgrade' && $updateInfo): ?><em class="update-badge">v<?= e($updateInfo['version']) ?></em><?php endif; ?>
     </a>
     <?php endforeach; ?>
+    <?php endforeach; ?>
   </nav>
-  <div class="side-foot">
-    版本 v<?= e($appVersion) ?><br><a href="index.php" target="_blank" rel="noopener">查看前台</a> · <a href="index.php?c=logout">退出登录</a>
-  </div>
+  <div class="side-foot">版本 v<?= e($appVersion) ?></div>
 </aside>
 
 <main class="main admin-main">
+  <header class="admin-topbar">
+    <button type="button" id="sb-toggle" title="收起 / 展开侧栏" aria-label="收起或展开侧栏">☰</button>
+    <nav class="crumbs" aria-label="面包屑"><a href="index.php?c=admin">后台</a><span>/</span><strong><?= e($crumbLabel) ?></strong></nav>
+    <div class="quick-search">
+      <input id="quick-search" type="search" placeholder="快速查找站点…" autocomplete="off">
+      <div id="quick-results" class="quick-results" hidden></div>
+    </div>
+    <a class="btn-link topbar-btn" href="index.php" target="_blank" rel="noopener">查看前台</a>
+    <a class="btn-link topbar-btn" href="index.php?c=logout">退出登录</a>
+  </header>
   <?php if ($msg): ?><p class="notice"><?= e($msg) ?></p><?php endif; ?>
   <?php $adminRow = $pdo->query('SELECT password_hash FROM admin WHERE id = 1')->fetch();
         $cfgFile = require __DIR__ . '/config.php';
@@ -975,10 +1035,94 @@ function handle_admin(PDO $pdo, array $cfg): void
   <section class="panel">
     <h2>概览</h2>
     <div class="stat-grid">
-      <div class="stat-card"><div class="stat-num"><?= $statCats ?></div><div>分类</div></div>
-      <div class="stat-card"><div class="stat-num"><?= $statLinks ?></div><div>站点</div></div>
+      <div class="stat-card"><div class="stat-num"><?= $statLinks ?></div><div>站点总数</div></div>
+      <div class="stat-card"><div class="stat-num"><?= $statCats ?></div><div>分类数</div></div>
       <div class="stat-card"><div class="stat-num"><?= $statClicks ?></div><div>总点击</div></div>
       <div class="stat-card"><div class="stat-num"><?= round($dbSize / 1024, 1) ?> KB</div><div>数据库大小</div></div>
+    </div>
+    <div class="health-card<?= $statDead > 0 ? ' has-dead' : '' ?>">
+      <div class="health-head">
+        <strong>测活健康度</strong>
+        <span><?= $statChecked > 0 ? $healthPct . '%（正常 ' . $statAlive . ' / 已测活 ' . $statChecked . '）' : '尚未测活' ?>
+          · 待检测 <?= $statUnchecked ?><?php if ($statDead > 0): ?> · <a class="dead-link" href="index.php?c=admin&tab=links&view=board#board-dead">失效 <?= $statDead ?> 个，去处理 →</a><?php else: ?> · 失效 0<?php endif; ?></span>
+      </div>
+      <div class="health-bar" role="progressbar" aria-valuenow="<?= $healthPct ?>" aria-valuemin="0" aria-valuemax="100">
+        <i style="width:<?= $healthPct ?>%"></i>
+      </div>
+      <?php if ($statChecked === 0): ?><p class="hint">到「全部站点」点「一键测活」后，这里会显示正常站点占比。</p><?php endif; ?>
+    </div>
+    <div class="chart-grid">
+      <div class="chart-card">
+        <h3>分类占比</h3>
+        <?php if ($statLinks > 0): ?>
+        <div class="donut-wrap">
+          <svg class="donut" viewBox="0 0 140 140" role="img" aria-label="分类占比环形图">
+            <circle cx="70" cy="70" r="52" fill="none" stroke="#e8ecef" stroke-width="20"></circle>
+            <?php $acc = 0.0; $circ = 2 * M_PI * 52;
+            foreach ($catStats as $ci => $cs):
+              if ((int)$cs['n'] === 0) continue;
+              $frac = (int)$cs['n'] / $statLinks; $len = $frac * $circ; ?>
+            <circle cx="70" cy="70" r="52" fill="none" stroke="<?= $chartColors[$ci % count($chartColors)] ?>"
+              stroke-width="20" stroke-dasharray="<?= round($len, 2) ?> <?= round($circ - $len, 2) ?>"
+              stroke-dashoffset="<?= round(-$acc * $circ + $circ / 4, 2) ?>"></circle>
+            <?php $acc += $frac; endforeach; ?>
+            <text x="70" y="66" text-anchor="middle" class="donut-num"><?= $statLinks ?></text>
+            <text x="70" y="86" text-anchor="middle" class="donut-label">个站点</text>
+          </svg>
+          <ul class="chart-legend">
+            <?php foreach ($catStats as $ci => $cs): ?>
+            <li><i style="background:<?= $chartColors[$ci % count($chartColors)] ?>"></i>
+              <a href="index.php?c=admin&tab=links&cat=<?= (int)$cs['id'] ?>"><?= e($cs['name']) ?></a>
+              <span><?= (int)$cs['n'] ?> · <?= $statLinks ? round((int)$cs['n'] * 100 / $statLinks) : 0 ?>%</span></li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+        <?php else: ?><p class="hint">暂无站点。</p><?php endif; ?>
+      </div>
+      <div class="chart-card">
+        <h3>站点状态分布</h3>
+        <div class="status-stack" role="img" aria-label="站点状态分布">
+          <?php if ($statAlive): ?><i class="st-alive" style="width:<?= round($statAlive * 100 / max(1, $statLinks), 1) ?>%"></i><?php endif; ?>
+          <?php if ($statUnchecked): ?><i class="st-unchecked" style="width:<?= round($statUnchecked * 100 / max(1, $statLinks), 1) ?>%"></i><?php endif; ?>
+          <?php if ($statDead): ?><i class="st-dead" style="width:<?= round($statDead * 100 / max(1, $statLinks), 1) ?>%"></i><?php endif; ?>
+        </div>
+        <ul class="chart-legend status-legend">
+          <li><i class="st-alive"></i>正常<span><?= $statAlive ?></span></li>
+          <li><i class="st-unchecked"></i>待检测<span><?= $statUnchecked ?></span></li>
+          <li><i class="st-dead"></i><a href="index.php?c=admin&tab=links&view=board#board-dead">失效</a><span><?= $statDead ?></span></li>
+        </ul>
+        <h3 class="chart-sub">点击排行 TOP 10</h3>
+        <?php if ($topLinks): ?>
+        <ol class="rank-list">
+          <?php foreach ($topLinks as $tl): ?>
+          <li><a class="rank-name" href="index.php?c=admin&edit=<?= (int)$tl['id'] ?>" title="<?= e($tl['category_name']) ?>"><?= e($tl['name']) ?></a>
+            <span class="rank-bar"><i style="width:<?= round((int)$tl['clicks'] * 100 / $maxClicks, 1) ?>%"></i></span>
+            <span class="rank-num"><?= (int)$tl['clicks'] ?></span></li>
+          <?php endforeach; ?>
+        </ol>
+        <?php else: ?><p class="hint">暂无点击数据。</p><?php endif; ?>
+      </div>
+    </div>
+    <div class="chart-card timeline-card">
+      <h3>备份与升级时间轴</h3>
+      <ol class="timeline">
+        <li><span class="tl-dot"></span><div>
+          <strong>上次备份</strong>
+          <p><?= (int)$bkInfo['bk_last_attempt'] ? date('Y-m-d H:i', (int)$bkInfo['bk_last_attempt']) : '从未备份' ?>
+            <?php if ($bkInfo['bk_last_status'] === 'ok'): ?><em class="bk-ok">成功</em>
+            <?php elseif ($bkInfo['bk_last_status'] === 'fail'): ?><em class="bk-fail">失败</em><?php endif; ?>
+            · 定时备份<?= $bkInfo['bk_enabled'] === '1' ? '已启用（' . e(bk_target_label($bkInfo['bk_target'])) . '）' : '未启用' ?></p>
+        </div></li>
+        <li><span class="tl-dot"></span><div>
+          <strong>下次计划备份</strong>
+          <p><?= $bkInfo['bk_enabled'] === '1' && $bkNextInfo ? date('Y-m-d H:i', $bkNextInfo) . '（每 ' . (int)$bkInfo['bk_interval_days'] . ' 天，保留 ' . (int)$bkInfo['bk_keep'] . ' 份）' : '未启用定时备份，可到「数据备份」开启' ?></p>
+        </div></li>
+        <li><span class="tl-dot"></span><div>
+          <strong>当前版本 v<?= e($appVersion) ?></strong>
+          <p><?= $updateInfo ? '发现新版本 v' . e($updateInfo['version']) . '，可到「在线升级」升级' : '已是最新版本（每次打开后台自动检测）' ?>
+            <?php if ($upgradeLogLast !== ''): ?><br>最近升级记录：<?= e($upgradeLogLast) ?><?php endif; ?></p>
+        </div></li>
+      </ol>
     </div>
     <p class="hint">常用操作：<a href="index.php?c=admin&tab=add">添加站点</a> ·
       <a href="index.php?c=admin&tab=links">管理站点</a> ·
@@ -1106,6 +1250,10 @@ function handle_admin(PDO $pdo, array $cfg): void
       <?php if ($filterCat || $kw): ?><a href="index.php?c=admin&tab=links">清除筛选</a><?php endif; ?>
       <a class="add-link" href="index.php?c=admin&tab=add">＋ 添加站点</a>
     </form>
+    <div class="view-toggle" role="tablist" aria-label="站点视图">
+      <button type="button" data-view="table" class="active">表格</button>
+      <button type="button" data-view="board">看板（按测活状态）</button>
+    </div>
     <form method="post" id="batch-form">
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
       <input type="hidden" name="action" value="batch_links">
@@ -1146,6 +1294,39 @@ function handle_admin(PDO $pdo, array $cfg): void
       <?php endforeach; ?>
       <?php if (!$links): ?><tr><td colspan="8" class="empty-tip">没有符合条件的站点</td></tr><?php endif; ?>
     </table>
+    <div class="board" id="links-board" hidden>
+      <?php foreach (['alive' => '正常', 'unchecked' => '待检测', 'dead' => '失效'] as $colKey => $colName): ?>
+      <div class="board-col board-<?= $colKey ?>"<?= $colKey === 'dead' ? ' id="board-dead"' : '' ?>>
+        <div class="board-head"><strong><?= $colName ?></strong><em><?= count($boardCols[$colKey]) ?></em></div>
+        <div class="board-cards">
+          <?php foreach ($boardCols[$colKey] as $bl): ?>
+          <article class="board-card" data-id="<?= (int)$bl['id'] ?>">
+            <div class="board-card-main"><?= icon_html($bl) ?>
+              <div class="board-card-text">
+                <strong title="<?= e($bl['url']) ?>"><?= e($bl['name']) ?></strong>
+                <small><?= e($bl['category_name']) ?> · 点击 <?= (int)$bl['clicks'] ?><?= !empty($bl['checked_at']) ? ' · ' . e(substr($bl['checked_at'], 0, 10)) : '' ?></small>
+              </div>
+            </div>
+            <div class="board-ops">
+              <a href="index.php?c=admin&edit=<?= (int)$bl['id'] ?>">编辑</a>
+              <button type="button" class="board-check" data-id="<?= (int)$bl['id'] ?>">重新测活</button>
+              <?php if ($colKey === 'dead'): ?>
+              <form method="post" onsubmit="return confirm('删除这个失效站点？')">
+                <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+                <input type="hidden" name="action" value="delete_link">
+                <input type="hidden" name="id" value="<?= (int)$bl['id'] ?>">
+                <button class="danger" type="submit">删除</button>
+              </form>
+              <?php endif; ?>
+            </div>
+          </article>
+          <?php endforeach; ?>
+          <?php if (!$boardCols[$colKey]): ?><p class="board-empty">暂无</p><?php endif; ?>
+        </div>
+      </div>
+      <?php endforeach; ?>
+    </div>
+
     <?php if ($totalPages > 1): ?>
     <nav class="pagination">
       <?php
@@ -1424,6 +1605,16 @@ function handle_admin(PDO $pdo, array $cfg): void
     <?php if ($bk['bk_last_msg'] !== ''): ?>
     <p class="hint <?= $bk['bk_last_status'] === 'fail' ? 'warn' : 'ok' ?>"><?= e($bk['bk_last_msg']) ?></p>
     <?php endif; ?>
+    <ol class="timeline">
+      <li><span class="tl-dot"></span><div><strong>上次尝试</strong>
+        <p><?= (int)$bk['bk_last_attempt'] ? date('Y-m-d H:i:s', (int)$bk['bk_last_attempt']) : '从未' ?>
+        <?php if ($bk['bk_last_status'] === 'ok'): ?><em class="bk-ok">成功</em>
+        <?php elseif ($bk['bk_last_status'] === 'fail'): ?><em class="bk-fail">失败</em><?php endif; ?></p></div></li>
+      <li><span class="tl-dot"></span><div><strong>上次成功</strong>
+        <p><?= (int)($bk['bk_last_success'] ?? 0) ? date('Y-m-d H:i:s', (int)$bk['bk_last_success']) : '暂无成功记录' ?></p></div></li>
+      <li><span class="tl-dot"></span><div><strong>下次计划</strong>
+        <p><?= $bk['bk_enabled'] === '1' && $bkNext ? date('Y-m-d H:i:s', $bkNext) . '（每 ' . (int)$bk['bk_interval_days'] . ' 天，保留 ' . (int)$bk['bk_keep'] . ' 份，目标 ' . e(bk_target_label($bk['bk_target'])) . '）' : '未启用定时备份' ?></p></div></li>
+    </ol>
     <form method="post" class="form-grid" id="bk-form">
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
       <label>启用定时备份
@@ -1578,6 +1769,12 @@ function handle_admin(PDO $pdo, array $cfg): void
   <?php if ($tab === 'upgrade'): ?>
   <section class="panel">
     <h2>在线升级</h2>
+    <ol class="timeline">
+      <li><span class="tl-dot"></span><div><strong>当前版本 v<?= e($appVersion) ?></strong>
+        <p><?= $updateInfo ? '发现新版本 v' . e($updateInfo['version']) . ($updateInfo['notes'] ? '：' . e($updateInfo['notes']) : '') : '已是最新版本（每次打开后台自动检测）' ?></p></div></li>
+      <li><span class="tl-dot"></span><div><strong>最近升级记录</strong>
+        <p><?= $upgradeLogLast !== '' ? e($upgradeLogLast) : '暂无升级记录，升级后日志写入 data/upgrade.log' ?></p></div></li>
+    </ol>
     <p class="hint">当前版本 v<?= e($appVersion) ?>。上传新版源码压缩包（zip），程序会自动覆盖更新，
       <strong>不会动你的数据库（data/）和配置文件（config.php）</strong>，
       升级前会自动把旧文件备份到 <code>data/backups/</code>，出问题可手动还原。</p>
@@ -1632,6 +1829,114 @@ function handle_admin(PDO $pdo, array $cfg): void
   </section>
   <?php endif; ?>
 </main>
+<script>
+/* v1.4.23 后台六步：侧栏收起、流体高亮、快速搜索、看板切换 */
+(function () {
+  var body = document.body;
+  try {
+    if (localStorage.getItem('nav-admin-collapsed') === '1') body.classList.add('sb-collapsed');
+  } catch (e) {}
+  var toggle = document.getElementById('sb-toggle');
+  if (toggle) toggle.addEventListener('click', function () {
+    var on = body.classList.toggle('sb-collapsed');
+    try { localStorage.setItem('nav-admin-collapsed', on ? '1' : '0'); } catch (e) {}
+    setTimeout(function () { moveGlider(activeLink, false); }, 320);
+  });
+
+  var nav = document.getElementById('admin-nav');
+  var glider = null, activeLink = null;
+  function moveGlider(a, animate) {
+    if (!glider) return;
+    if (!a) { glider.style.opacity = '0'; return; }
+    var nr = nav.getBoundingClientRect(), ar = a.getBoundingClientRect();
+    if (animate === false) glider.style.transition = 'none';
+    glider.style.width = ar.width + 'px';
+    glider.style.height = ar.height + 'px';
+    glider.style.transform = 'translate(' + (ar.left - nr.left + nav.scrollLeft) + 'px,'
+      + (ar.top - nr.top + nav.scrollTop) + 'px)';
+    glider.style.opacity = '1';
+    if (animate === false) requestAnimationFrame(function () { glider.style.transition = ''; });
+  }
+  if (nav) {
+    glider = document.createElement('span');
+    glider.className = 'admin-glider';
+    nav.insertBefore(glider, nav.firstChild);
+    nav.classList.add('has-glider');
+    activeLink = nav.querySelector('a.active');
+    nav.querySelectorAll('a').forEach(function (a) {
+      a.addEventListener('mouseenter', function () { moveGlider(a, true); });
+      a.addEventListener('focus', function () { moveGlider(a, true); });
+    });
+    nav.addEventListener('mouseleave', function () { moveGlider(activeLink, true); });
+    addEventListener('resize', function () { moveGlider(activeLink, false); });
+    moveGlider(activeLink, false);
+  }
+
+  var quickData = <?= json_encode($quickLinks, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+  var qInput = document.getElementById('quick-search');
+  var qBox = document.getElementById('quick-results');
+  function renderQuick() {
+    var kw = qInput.value.trim().toLowerCase();
+    if (!kw) { qBox.hidden = true; qBox.innerHTML = ''; return; }
+    var hits = quickData.filter(function (l) {
+      return l.name.toLowerCase().indexOf(kw) !== -1
+        || (l.category_name || '').toLowerCase().indexOf(kw) !== -1;
+    }).slice(0, 8);
+    qBox.innerHTML = hits.length ? hits.map(function (l) {
+      var d = document.createElement('div');
+      d.textContent = l.name;
+      return '<a href="index.php?c=admin&edit=' + l.id + '"><strong>' + d.innerHTML
+        + '</strong><small>' + (l.category_name || '') + '</small></a>';
+    }).join('') : '<p class="quick-empty">无匹配站点</p>';
+    qBox.hidden = false;
+  }
+  if (qInput && qBox) {
+    qInput.addEventListener('input', renderQuick);
+    qInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        var first = qBox.querySelector('a');
+        if (first) location.href = first.href;
+      } else if (e.key === 'Escape') { qBox.hidden = true; }
+    });
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('.quick-search')) qBox.hidden = true;
+    });
+  }
+
+  var board = document.getElementById('links-board');
+  if (board) {
+    var viewBtns = document.querySelectorAll('.view-toggle button');
+    function setView(view) {
+      var isBoard = view === 'board';
+      board.hidden = !isBoard;
+      ['batch-form', 'links-table'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.hidden = isBoard;
+      });
+      document.querySelectorAll('.pagination').forEach(function (el) { el.hidden = isBoard; });
+      viewBtns.forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
+      try { localStorage.setItem('nav-links-view', view); } catch (e) {}
+    }
+    viewBtns.forEach(function (b) {
+      b.addEventListener('click', function () { setView(b.dataset.view); });
+    });
+    var paramView = new URLSearchParams(location.search).get('view');
+    var savedView = null;
+    try { savedView = localStorage.getItem('nav-links-view'); } catch (e) {}
+    setView(paramView === 'board' || paramView === 'table' ? paramView
+      : (savedView === 'board' ? 'board' : 'table'));
+    board.querySelectorAll('.board-check').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        btn.textContent = '测活中…';
+        fetch('index.php?c=check_one&id=' + btn.dataset.id)
+          .then(function () { location.reload(); })
+          .catch(function () { btn.disabled = false; btn.textContent = '重新测活'; });
+      });
+    });
+  }
+})();
+</script>
 <script>
 document.querySelectorAll('.file-picker input[type=file]').forEach(function (input) {
   input.addEventListener('change', function () {
