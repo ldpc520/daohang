@@ -2234,10 +2234,11 @@ function rrmdir(string $dir): void
 
 
 
-/* 拉更新清单：jsDelivr CDN 优先（国内可达），GitHub raw 兜底 */
+/* 拉更新清单：R2 第一优先，Gitee/jsDelivr/GitHub raw 兜底 */
 function fetch_update_manifest(): ?array
 {
     $urls = [
+        'https://img.sdjy.eu.org/daohang/version.json',
         'https://gitee.com/ldtv/daohang/raw/main/version.json',
         'https://cdn.jsdelivr.net/gh/ldpc520/daohang@main/version.json',
         'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json',
@@ -2269,10 +2270,11 @@ function handle_upgrade_remote(PDO $pdo): string
         return '远程升级失败：清单里的下载地址不合法';
     }
     // 下载 zip 到 data/
-    // 多源依次尝试: 清单地址 → GitHub 加速镜像 → GitHub 直连 → Gitee
+    // 多源依次尝试: 清单地址（R2）→ R2 版本包 → GitHub 加速镜像 → GitHub 直连 → Gitee
     $zipData = null;
     foreach (array_unique([
         $m['url'],
+        'https://img.sdjy.eu.org/daohang/daohang-v' . $latest . '.zip',
         'https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
         'https://ghfast.top/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
         'https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',

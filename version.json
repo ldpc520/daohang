@@ -1,6 +1,6 @@
 {
-  "version": "1.4.24",
-  "url": "https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip",
+  "version": "1.4.25",
+  "url": "https://img.sdjy.eu.org/daohang/daohang-v1.4.25.zip",
   "sha256": "",
-  "notes": "修复后台与前台侧栏鼠标悬停时白底高亮块下文字/图标仍为浅色看不清的问题，悬停时文字与图标随配色变深色可读（含收起侧栏与深色模式），前台分类高亮块改为悬停跟随"
+  "notes": "备份本地兜底（先留本地副本再传远程，远程未配置/失败不丢备份）；在线升级新增 R2 源并第一优先（清单与升级包），Gitee/jsDelivr/GitHub 兜底"
 }

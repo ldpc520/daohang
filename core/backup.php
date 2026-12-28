@@ -587,22 +587,29 @@ function bk_run(PDO $pdo, array $cfg, string $source, ?array $settings = null): 
     $now = time();
     set_setting($pdo, 'bk_last_attempt', (string)$now);
     try {
+        // 先打包留本地副本，远程配置不完整/上传失败也不丢备份（本地兜底）
         $missing = bk_required($s);
-        if ($missing) throw new RuntimeException('备份配置不完整，请填写：' . implode('、', $missing));
         $fileName = 'nav-backup-' . date('Ymd-His') . '.zip';
         $zipPath = $backupDir . '/' . $fileName;
         list($ok, $info) = bk_make_zip($pdo, $cfg, $s, $zipPath);
         if (!$ok) throw new RuntimeException((string)$info);
         bk_prune_local($backupDir, max(1, (int)$s['bk_keep']));
-        if ($s['bk_target'] === 'mail') {
-            list($ok, $msg) = bk_send_mail($s, $zipPath, $fileName);
-        } elseif ($s['bk_target'] === 'webdav') {
-            list($ok, $msg) = bk_upload_webdav($s, $zipPath, $fileName);
+        if ($missing) {
+            $full = '备份已保存在本地 data/backups/' . $fileName
+                . '；远程备份未执行，配置不完整，请填写：' . implode('、', $missing);
         } else {
-            list($ok, $msg) = bk_upload_storage($s, $zipPath, $fileName);
+            if ($s['bk_target'] === 'mail') {
+                list($ok, $msg) = bk_send_mail($s, $zipPath, $fileName);
+            } elseif ($s['bk_target'] === 'webdav') {
+                list($ok, $msg) = bk_upload_webdav($s, $zipPath, $fileName);
+            } else {
+                list($ok, $msg) = bk_upload_storage($s, $zipPath, $fileName);
+            }
+            // 远程失败不算备份失败：本地副本已留，状态记成功并在消息里说明
+            $full = $ok
+                ? $msg . '；本地副本 data/backups/' . $fileName
+                : '备份已保存在本地 data/backups/' . $fileName . '；远程备份失败：' . $msg;
         }
-        if (!$ok) throw new RuntimeException($msg . '（本地副本已保留在 data/backups/' . $fileName . '）');
-        $full = $msg . '；本地副本 data/backups/' . $fileName;
         set_setting($pdo, 'bk_last_success', (string)$now);
         set_setting($pdo, 'bk_last_status', 'ok');
         set_setting($pdo, 'bk_last_msg', $full);
