@@ -2238,7 +2238,7 @@ function rrmdir(string $dir): void
 function fetch_update_manifest(): ?array
 {
     $urls = [
-        'https://img.sdjy.eu.org/daohang/version.json',
+        'https://img.sdjy.eu.org/Online-Update/daohang/version.json',
         'https://gitee.com/ldtv/daohang/raw/main/version.json',
         'https://cdn.jsdelivr.net/gh/ldpc520/daohang@main/version.json',
         'https://raw.githubusercontent.com/ldpc520/daohang/main/version.json',
@@ -2274,7 +2274,7 @@ function handle_upgrade_remote(PDO $pdo): string
     $zipData = null;
     foreach (array_unique([
         $m['url'],
-        'https://img.sdjy.eu.org/daohang/daohang-v' . $latest . '.zip',
+        'https://img.sdjy.eu.org/Online-Update/daohang/daohang-v' . $latest . '.zip',
         'https://gh-proxy.com/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
         'https://ghfast.top/https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
         'https://github.com/ldpc520/daohang/archive/refs/heads/main.zip',
