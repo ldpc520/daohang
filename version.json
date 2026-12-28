@@ -1,6 +1,6 @@
 {
-  "version": "1.4.26",
-  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.26.zip",
+  "version": "1.4.27",
+  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.27.zip",
   "sha256": "",
-  "notes": "在线升级文件迁移到 R2 的 Online-Update 文件夹统一存放"
+  "notes": "授权版：远程升级与远程备份需激活码解锁（绑域名），基础功能免费"
 }

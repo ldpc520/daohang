@@ -10,6 +10,7 @@ header('Pragma: no-cache');
 require __DIR__ . '/core/db.php';
 require __DIR__ . '/core/functions.php';
 require __DIR__ . '/core/backup.php';
+require __DIR__ . '/core/license.php';
 
 $pdo = db();
 $cfg = config();
@@ -77,13 +78,14 @@ if ($c === 'backup_cron') {
         exit('forbidden');
     }
     if (($bk['bk_enabled'] ?? '0') !== '1') exit('backup disabled');
+    if (!license_ok()) exit('license required');
     list($ok, $msg) = bk_run($pdo, $cfg, 'cron', $bk);
     echo ($ok ? 'ok: ' : 'fail: ') . $msg;
     exit;
 }
 // 伪定时：前台/后台 GET 访问时，响应后检查是否到期
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && in_array($c, ['home', 'admin'], true)) {
-    bk_maybe_run($pdo, $cfg);
+    if (license_ok()) bk_maybe_run($pdo, $cfg);
 }
 
 /* ---------------- API（JSON） ---------------- */
@@ -768,6 +770,9 @@ function handle_admin(PDO $pdo, array $cfg): void
             } else {
                 $msg = '请先勾选站点';
             }
+        } elseif ($act === 'license_activate') {
+            $tab = in_array($_POST['back_tab'] ?? '', ['backup', 'upgrade'], true) ? $_POST['back_tab'] : 'upgrade';
+            list($lok, $msg) = license_activate((string)($_POST['license_code'] ?? ''));
         } elseif (in_array($act, ['save_backup', 'backup_test', 'backup_now', 'backup_reset_token'], true)) {
             $tab = 'backup';
             if ($act === 'backup_reset_token') {
@@ -778,6 +783,8 @@ function handle_admin(PDO $pdo, array $cfg): void
                 if ($act === 'backup_test') {
                     list($ok, $msg) = bk_test_target($bk);
                     $msg = ($ok ? '测试成功：' : '测试失败：') . $msg;
+                } elseif ($act === 'backup_now' && !license_ok()) {
+                    $msg = '远程备份为付费功能，请先在上方填激活码激活（绑域名永久有效）';
                 } elseif ($act === 'backup_now') {
                     list($ok, $msg) = bk_run($pdo, $cfg, 'manual', $bk);
                     $msg = ($ok ? '备份成功：' : '备份失败：') . $msg;
@@ -795,6 +802,9 @@ function handle_admin(PDO $pdo, array $cfg): void
             }
         } elseif ($act === 'import_bookmarks') {
             $msg = import_bookmarks($pdo);
+        } elseif ($act === 'upgrade_remote' && !license_ok()) {
+            $tab = 'upgrade';
+            $msg = '远程在线升级为付费功能，请先填激活码激活（绑域名永久有效）';
         } elseif ($act === 'upgrade_remote') {
             $_SESSION['flash_msg'] = handle_upgrade_remote($pdo);
             header('Location: index.php?c=admin&tab=upgrade');
@@ -1531,6 +1541,22 @@ function handle_admin(PDO $pdo, array $cfg): void
   <?php endif; ?>
 
   <?php if ($tab === 'backup'): ?>
+  <?php $lic = license_status(); if (!$lic[0]): ?>
+  <section class="panel">
+    <h2>付费功能激活</h2>
+    <p class="hint">远程在线升级与远程备份为付费功能。填入激活码后绑当前域名
+      <strong><?= e(license_current_domain()) ?></strong> 永久开放，重装同域名填同一激活码即可恢复。</p>
+    <form method="post" class="inline-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="license_activate">
+      <input type="hidden" name="back_tab" value="<?= e($tab) ?>">
+      <input type="text" name="license_code" placeholder="粘贴激活码" required style="flex:1;min-width:260px">
+      <button type="submit">激活</button>
+    </form>
+  </section>
+  <?php else: ?>
+  <p class="notice">已激活：远程升级与远程备份已开放（授权域名 <?= e($lic[2]['domain'] ?? '') ?>）。</p>
+  <?php endif; ?>
   <div class="sub-tabs" id="backup-tabs">
     <button type="button" class="active" data-btab="manual">手动备份 / 恢复</button>
     <button type="button" data-btab="import">导入书签</button>
@@ -1767,6 +1793,22 @@ function handle_admin(PDO $pdo, array $cfg): void
   <?php endif; ?>
 
   <?php if ($tab === 'upgrade'): ?>
+  <?php $lic = license_status(); if (!$lic[0]): ?>
+  <section class="panel">
+    <h2>付费功能激活</h2>
+    <p class="hint">远程在线升级与远程备份为付费功能。填入激活码后绑当前域名
+      <strong><?= e(license_current_domain()) ?></strong> 永久开放，重装同域名填同一激活码即可恢复。</p>
+    <form method="post" class="inline-form">
+      <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
+      <input type="hidden" name="action" value="license_activate">
+      <input type="hidden" name="back_tab" value="<?= e($tab) ?>">
+      <input type="text" name="license_code" placeholder="粘贴激活码" required style="flex:1;min-width:260px">
+      <button type="submit">激活</button>
+    </form>
+  </section>
+  <?php else: ?>
+  <p class="notice">已激活：远程升级与远程备份已开放（授权域名 <?= e($lic[2]['domain'] ?? '') ?>）。</p>
+  <?php endif; ?>
   <section class="panel">
     <h2>在线升级</h2>
     <ol class="timeline">
