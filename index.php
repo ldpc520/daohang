@@ -1541,10 +1541,10 @@ function handle_admin(PDO $pdo, array $cfg): void
   <?php endif; ?>
 
   <?php if ($tab === 'backup'): ?>
-  <?php $lic = license_status(); if (!$lic[0]): ?>
+  <?php $lic = license_status(); if (!$lic[0] || !license_ok()): ?>
   <section class="panel">
     <h2>付费功能激活</h2>
-    <p class="hint">远程在线升级与远程备份为付费功能。填入激活码后绑当前域名
+    <p class="hint"><?php if ($lic[0]): ?>授权需要重新验证（旧版激活记录不完整或授权已变更），请重新填入激活码。<?php endif; ?>远程在线升级与远程备份为付费功能。填入激活码后绑当前域名
       <strong><?= e(license_current_domain()) ?></strong> 永久开放，重装同域名填同一激活码即可恢复。</p>
     <form method="post" class="inline-form">
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">
@@ -1794,10 +1794,10 @@ function handle_admin(PDO $pdo, array $cfg): void
   <?php endif; ?>
 
   <?php if ($tab === 'upgrade'): ?>
-  <?php $lic = license_status(); if (!$lic[0]): ?>
+  <?php $lic = license_status(); if (!$lic[0] || !license_ok()): ?>
   <section class="panel">
     <h2>付费功能激活</h2>
-    <p class="hint">远程在线升级与远程备份为付费功能。填入激活码后绑当前域名
+    <p class="hint"><?php if ($lic[0]): ?>授权需要重新验证（旧版激活记录不完整或授权已变更），请重新填入激活码。<?php endif; ?>远程在线升级与远程备份为付费功能。填入激活码后绑当前域名
       <strong><?= e(license_current_domain()) ?></strong> 永久开放，重装同域名填同一激活码即可恢复。</p>
     <form method="post" class="inline-form">
       <input type="hidden" name="csrf" value="<?= csrf_token() ?>">

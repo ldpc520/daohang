@@ -1,6 +1,6 @@
 {
-  "version": "1.4.28",
-  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.28.zip",
+  "version": "1.4.29",
+  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.29.zip",
   "sha256": "",
-  "notes": "激活框增加购买激活码入口（电子小铺 ¥19.9）"
+  "notes": "修复旧版激活记录不完整时显示已激活却无法升级：自动显示重新激活框"
 }
