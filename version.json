@@ -1,6 +1,6 @@
 {
-  "version": "1.4.27",
-  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.27.zip",
+  "version": "1.4.28",
+  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.28.zip",
   "sha256": "",
-  "notes": "授权版：远程升级与远程备份需激活码解锁（绑域名），基础功能免费"
+  "notes": "激活框增加购买激活码入口（电子小铺 ¥19.9）"
 }

@@ -1552,6 +1552,7 @@ function handle_admin(PDO $pdo, array $cfg): void
       <input type="hidden" name="back_tab" value="<?= e($tab) ?>">
       <input type="text" name="license_code" placeholder="粘贴激活码" required style="flex:1;min-width:260px">
       <button type="submit">激活</button>
+      <a href="https://dzxp.me/product/AAB6DEC38181AEB7" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;height:30px;padding:0 14px;border:1px solid var(--green,#20a53a);border-radius:6px;color:var(--green,#20a53a);text-decoration:none;font-size:14px;white-space:nowrap">购买激活码 ¥19.9</a>
     </form>
   </section>
   <?php else: ?>
@@ -1804,6 +1805,7 @@ function handle_admin(PDO $pdo, array $cfg): void
       <input type="hidden" name="back_tab" value="<?= e($tab) ?>">
       <input type="text" name="license_code" placeholder="粘贴激活码" required style="flex:1;min-width:260px">
       <button type="submit">激活</button>
+      <a href="https://dzxp.me/product/AAB6DEC38181AEB7" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;height:30px;padding:0 14px;border:1px solid var(--green,#20a53a);border-radius:6px;color:var(--green,#20a53a);text-decoration:none;font-size:14px;white-space:nowrap">购买激活码 ¥19.9</a>
     </form>
   </section>
   <?php else: ?>
