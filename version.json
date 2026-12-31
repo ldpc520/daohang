@@ -1,6 +1,6 @@
 {
-  "version": "1.4.29",
-  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.29.zip",
+  "version": "1.4.30",
+  "url": "https://img.sdjy.eu.org/Online-Update/daohang/daohang-v1.4.30.zip",
   "sha256": "",
-  "notes": "修复旧版激活记录不完整时显示已激活却无法升级：自动显示重新激活框"
+  "notes": "联网查版本/授权复查/备份释放 session 锁，切标签不转圈"
 }

@@ -64,14 +64,20 @@ function license_ok(): bool {
     if (!is_array($d) || empty($d['activation_code'])) return false;
     $last = (int)($d['last_check'] ?? 0);
     if (time() - $last < 86400) return true;
-    $ch = curl_init(license_server_url());
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
-        CURLOPT_POSTFIELDS => ['a' => 'check', 'code' => $d['activation_code'],
-            'domain' => license_current_domain(), 'product' => 'daohang'],
-    ]);
-    $body = curl_exec($ch);
-    curl_close($ch);
+    // 联网复查前释放 session 锁，慢时不拖住其他标签页
+    $paused = session_pause();
+    try {
+        $ch = curl_init(license_server_url());
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+            CURLOPT_POSTFIELDS => ['a' => 'check', 'code' => $d['activation_code'],
+                'domain' => license_current_domain(), 'product' => 'daohang'],
+        ]);
+        $body = curl_exec($ch);
+        curl_close($ch);
+    } finally {
+        session_resume($paused);
+    }
     $r = $body ? json_decode($body, true) : null;
     if (!is_array($r)) return time() - $last < 7 * 86400;
     if (empty($r['ok'])) return false;
@@ -87,13 +93,18 @@ function license_server_url(): string {
 function license_activate(string $code): array {
     $code = strtoupper(trim($code));
     if ($code === '') return [false, '请填激活码'];
-    $ch = curl_init(license_server_url());
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
-        CURLOPT_POSTFIELDS => ['a' => 'activate', 'code' => $code, 'domain' => license_current_domain(), 'product' => 'daohang'],
-    ]);
-    $body = curl_exec($ch);
-    curl_close($ch);
+    $paused = session_pause();
+    try {
+        $ch = curl_init(license_server_url());
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+            CURLOPT_POSTFIELDS => ['a' => 'activate', 'code' => $code, 'domain' => license_current_domain(), 'product' => 'daohang'],
+        ]);
+        $body = curl_exec($ch);
+        curl_close($ch);
+    } finally {
+        session_resume($paused);
+    }
     $r = $body ? json_decode($body, true) : null;
     if (!is_array($r)) return [false, '连不上激活服务器，请稍后再试'];
     if (empty($r['ok'])) return [false, (string)($r['msg'] ?? '激活失败')];

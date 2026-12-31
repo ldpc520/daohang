@@ -107,6 +107,10 @@ function bk_log(array $cfg, string $msg): void
 function bk_http(string $method, string $url, array $headers = [], ?string $body = null,
                  int $timeout = 30): array
 {
+    // 手动备份/测试连接联网期间释放 session 锁；自动备份 shutdown 阶段
+    // session 已关闭，session_pause 返回 false、不会凭空重开
+    $paused = session_pause();
+    try {
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -132,6 +136,9 @@ function bk_http(string $method, string $url, array $headers = [], ?string $body
     }
     return ['code' => $code, 'body' => (string)$resp,
         'error' => $resp === false ? '请求失败（服务器未开启 curl 扩展）' : ''];
+    } finally {
+        session_resume($paused);
+    }
 }
 
 function bk_encode_path(string $path): string
@@ -501,12 +508,15 @@ function bk_test_target(array $s): array
 {
     $missing = bk_required($s);
     if ($missing) return [false, '请先填写：' . implode('、', $missing)];
+    $paused = session_pause();
     try {
         if ($s['bk_target'] === 'mail') return bk_test_mail($s);
         if ($s['bk_target'] === 'webdav') return bk_test_webdav($s);
         return bk_test_storage($s);
     } catch (Throwable $ex) {
         return [false, '测试失败：' . $ex->getMessage()];
+    } finally {
+        session_resume($paused);
     }
 }
 
@@ -575,6 +585,10 @@ function bk_prune_local(string $dir, int $keep): void
 /** 执行一次备份，返回 [ok, msg]；$source: manual/cron/auto */
 function bk_run(PDO $pdo, array $cfg, string $source, ?array $settings = null): array
 {
+    // 打包+上传（含邮件 socket）期间释放 session 锁，手动备份不拖住其他标签页；
+    // cron/auto 时 session 未开或已关，pause 返回 false 不会重开
+    $paused = session_pause();
+    try {
     $s = $settings ?: bk_settings($pdo);
     $dataDir = dirname($cfg['db_path']);
     $backupDir = $dataDir . '/backups';
@@ -625,6 +639,9 @@ function bk_run(PDO $pdo, array $cfg, string $source, ?array $settings = null): 
         flock($lockFp, LOCK_UN);
         fclose($lockFp);
         return [false, $msg];
+    }
+    } finally {
+        session_resume($paused);
     }
 }
 

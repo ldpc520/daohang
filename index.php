@@ -593,6 +593,9 @@ function fetch_site_info(string $url): array
 
 function http_get(string $url): ?string
 {
+    // 联网前释放 session 锁：查版本/下载升级包/抓站点信息慢时不拖住其他标签页
+    $paused = session_pause();
+    try {
     $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
@@ -618,6 +621,9 @@ function http_get(string $url): ?string
     ]);
     $body = @file_get_contents($url, false, $ctx, 0, 512 * 1024);
     return $body === false ? null : $body;
+    } finally {
+        session_resume($paused);
+    }
 }
 
 function guess_favicon(string $url): string
@@ -628,6 +634,9 @@ function guess_favicon(string $url): string
     // 依次探测常见图标路径（和专业抓取工具一样的顺序）
     $paths = ['/favicon.ico', '/favicon.svg', '/favicon.png', '/icon.svg', '/icon.png',
               '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/favicon.gif'];
+    // 逐个探测最长要等几十秒，期间释放 session 锁
+    $paused = session_pause();
+    try {
     foreach ($paths as $path) {
         $icon = $origin . $path;
         if (!function_exists('curl_init')) return $icon;
@@ -645,6 +654,9 @@ function guess_favicon(string $url): string
     }
     // 都没有时用图标服务按域名取（1Panel 这类 favicon.ico 是 404 的站点靠这个）
     return 'https://icons.duckduckgo.com/ip3/' . $p['host'] . '.ico';
+    } finally {
+        session_resume($paused);
+    }
 }
 
 function absolutize_url(string $base, string $rel): string
@@ -2361,6 +2373,8 @@ function check_remote_update(PDO $pdo): ?array
 function check_url_alive(string $url): bool
 {
     if (!function_exists('curl_init')) return http_get($url) !== null;
+    $paused = session_pause();
+    try {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_NOBODY => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5,
@@ -2374,6 +2388,9 @@ function check_url_alive(string $url): bool
         return http_get($url) !== null;
     }
     return $code >= 200 && $code < 400;
+    } finally {
+        session_resume($paused);
+    }
 }
 
 function check_db_exposed(): ?bool

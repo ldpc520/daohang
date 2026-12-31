@@ -6,6 +6,27 @@ function e($s): string
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 }
 
+/* 联网请求前释放 session 独占锁：PHP session 是独占锁，查版本/授权复查/
+ * 抓站点信息等联网动作慢时不释放，同浏览器其他标签页全排队转圈。
+ * 用法：$paused = session_pause(); try { 联网 } finally { session_resume($paused); }
+ * 暂停期间不要写 $_SESSION（恢复时会从文件重载覆盖）；原本没开 session
+ * （如定时备份 shutdown 阶段）则不恢复，避免凭空重开。 */
+function session_pause(): bool
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+        return true;
+    }
+    return false;
+}
+
+function session_resume(bool $wasActive): void
+{
+    if ($wasActive && session_status() !== PHP_SESSION_ACTIVE) {
+        session_start();
+    }
+}
+
 function config(): array
 {
     static $c = null;
